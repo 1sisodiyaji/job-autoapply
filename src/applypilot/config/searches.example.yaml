@@ -93,10 +93,21 @@ boards:
   - zip_recruiter
   - google
 
-# Search defaults
+# Search defaults (passed to JobSpy scrape_jobs)
 defaults:
   results_per_site: 100  # Max results per board per query
   hours_old: 72          # Only jobs posted within this many hours
+  distance: 50           # Search radius in miles (Indeed etc.)
+  job_type: fulltime     # fulltime | parttime | internship | contract | temporary
+  easy_apply: false      # LinkedIn: only Easy Apply jobs
+  country_indeed: usa
+
+# Post-fetch filters (applied before saving to DB)
+filters:
+  experience_years: 3    # Your years — also read from profile.json if omitted
+  skip_senior_titles: true   # Skip Senior/Lead/Principal when experience < 5
+  experience_slack_years: 2  # Allow jobs requiring up to N years above yours
+  title_must_contain: []     # e.g. ["full stack", "backend"]
 
 # Negative keywords -- skip jobs with these in the title (case-insensitive)
 exclude_titles:

@@ -1,11 +1,12 @@
 """
 Unified LLM client for ApplyPilot.
 
-Auto-detects provider from environment:
-  GEMINI_API_KEY  -> Google Gemini (default: gemini-2.0-flash)
-  OPENAI_API_KEY  -> OpenAI (default: gpt-4o-mini)
-  LLM_URL         -> Local llama.cpp / Ollama compatible endpoint
+Auto-detects provider from environment (priority order):
+  LLM_URL / LLM_PROVIDER=ollama  -> Ollama / local OpenAI-compatible endpoint
+  GEMINI_API_KEY                 -> Google Gemini (default: gemini-2.0-flash)
+  OPENAI_API_KEY                 -> OpenAI (default: gpt-4o-mini)
 
+Set LLM_PROVIDER=gemini|openai|ollama to force a specific backend.
 LLM_MODEL env var overrides the model name for any provider.
 """
 
@@ -21,41 +22,59 @@ log = logging.getLogger(__name__)
 # Provider detection
 # ---------------------------------------------------------------------------
 
+_DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/v1"
+_DEFAULT_OLLAMA_MODEL = "llama3.2:3b"
+
+
 def _detect_provider() -> tuple[str, str, str]:
     """Return (base_url, model, api_key) based on environment variables.
 
     Reads env at call time (not module import time) so that load_env() called
     in _bootstrap() is always visible here.
-    """
-    gemini_key = os.environ.get("GEMINI_API_KEY", "")
-    openai_key = os.environ.get("OPENAI_API_KEY", "")
-    local_url = os.environ.get("LLM_URL", "")
-    model_override = os.environ.get("LLM_MODEL", "")
 
-    if gemini_key and not local_url:
+    Ollama/local is preferred when LLM_URL is set or LLM_PROVIDER=ollama|local.
+    """
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    local_url = os.environ.get("LLM_URL", "").strip()
+    model_override = os.environ.get("LLM_MODEL", "").strip()
+
+    use_local = provider in ("ollama", "local") or (
+        local_url and provider not in ("gemini", "openai")
+    )
+
+    if use_local:
         return (
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            model_override or "gemini-2.0-flash",
-            gemini_key,
+            (local_url or _DEFAULT_OLLAMA_URL).rstrip("/"),
+            model_override or _DEFAULT_OLLAMA_MODEL,
+            os.environ.get("LLM_API_KEY", "ollama"),
         )
 
-    if openai_key and not local_url:
+    if provider == "openai" or (openai_key and provider != "gemini"):
         return (
             "https://api.openai.com/v1",
             model_override or "gpt-4o-mini",
             openai_key,
         )
 
+    if provider == "gemini" or gemini_key:
+        return (
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            model_override or "gemini-2.0-flash",
+            gemini_key,
+        )
+
     if local_url:
         return (
             local_url.rstrip("/"),
-            model_override or "local-model",
-            os.environ.get("LLM_API_KEY", ""),
+            model_override or _DEFAULT_OLLAMA_MODEL,
+            os.environ.get("LLM_API_KEY", "ollama"),
         )
 
     raise RuntimeError(
         "No LLM provider configured. "
-        "Set GEMINI_API_KEY, OPENAI_API_KEY, or LLM_URL in your environment."
+        "Set LLM_URL (Ollama), GEMINI_API_KEY, or OPENAI_API_KEY in ~/.applypilot/.env"
     )
 
 
@@ -287,6 +306,14 @@ class _GeminiCompatForbidden(Exception):
 _instance: LLMClient | None = None
 
 
+def reset_client() -> None:
+    """Clear the cached LLM client (call after .env changes)."""
+    global _instance
+    if _instance is not None:
+        _instance.close()
+    _instance = None
+
+
 def get_client() -> LLMClient:
     """Return (or create) the module-level LLMClient singleton."""
     global _instance
@@ -295,3 +322,17 @@ def get_client() -> LLMClient:
         log.info("LLM provider: %s  model: %s", base_url, model)
         _instance = LLMClient(base_url, model, api_key)
     return _instance
+
+
+def get_provider_info() -> dict[str, str]:
+    """Return active LLM provider details for health checks / UI."""
+    base_url, model, _ = _detect_provider()
+    if "11434" in base_url or os.environ.get("LLM_PROVIDER", "").lower() in ("ollama", "local"):
+        name = "ollama"
+    elif "generativelanguage" in base_url:
+        name = "gemini"
+    elif "openai.com" in base_url:
+        name = "openai"
+    else:
+        name = "local"
+    return {"provider": name, "base_url": base_url, "model": model}

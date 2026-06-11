@@ -114,9 +114,13 @@ def run(
             )
             raise typer.Exit(code=1)
 
-    # Gate AI stages behind Tier 2
-    llm_stages = {"score", "tailor", "cover"}
-    if any(s in stage_list for s in llm_stages) or "all" in stage_list:
+    # Gate AI stages behind Tier 2 (tailor with USE_BASE_RESUME only assigns CV — no LLM)
+    from applypilot.scoring.base_resume import use_base_resume
+
+    llm_stages = {"score", "cover"}
+    tailor_needs_llm = "tailor" in stage_list and not use_base_resume()
+    all_needs_llm = "all" in stage_list and not use_base_resume()
+    if any(s in stage_list for s in llm_stages) or tailor_needs_llm or all_needs_llm:
         from applypilot.config import check_tier
         check_tier(2, "AI scoring/tailoring")
 
@@ -330,6 +334,49 @@ def dashboard() -> None:
     from applypilot.view import open_dashboard
 
     open_dashboard()
+
+
+@app.command("assign-resume")
+def assign_resume(
+    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for assignment."),
+) -> None:
+    """Assign your saved CV to eligible jobs (skip AI tailoring)."""
+    _bootstrap()
+    from applypilot.scoring.base_resume import assign_base_resume
+
+    try:
+        result = assign_base_resume(min_score=min_score)
+    except FileNotFoundError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(code=1)
+
+    console.print(
+        f"[green]Assigned base resume to {result['assigned']} job(s).[/green] "
+        f"Path: {result.get('path', '')}"
+    )
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", "-h", help="Host to bind."),
+    port: int = typer.Option(8080, "--port", "-p", help="Port to bind."),
+    reload: bool = typer.Option(False, "--reload", help="Auto-reload on code changes (dev)."),
+) -> None:
+    """Launch the web UI (HTML/CSS frontend + Python file I/O backend)."""
+    try:
+        import uvicorn
+    except ImportError:
+        console.print(
+            "[red]Web dependencies not installed.[/red]\n"
+            "Run: [bold]pip install fastapi uvicorn python-multipart[/bold]"
+        )
+        raise typer.Exit(code=1)
+
+    from applypilot.web.app import create_app
+
+    console.print("\n[bold green]ApplyPilot Web UI[/bold green]")
+    console.print(f"  Open: [bold]http://{host}:{port}[/bold]\n")
+    uvicorn.run(create_app(), host=host, port=port, reload=reload)
 
 
 @app.command()

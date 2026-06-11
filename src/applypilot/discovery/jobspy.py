@@ -8,6 +8,7 @@ search configuration YAML (searches.yaml) rather than being hardcoded.
 """
 
 import logging
+import re
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -77,13 +78,115 @@ def _scrape_with_retry(kwargs: dict, max_retries: int = 2, backoff: float = 5.0)
 # -- Location filtering ------------------------------------------------------
 
 def _load_location_config(search_cfg: dict) -> tuple[list[str], list[str]]:
-    """Extract accept/reject location lists from search config.
-
-    Falls back to sensible defaults if not defined in the YAML.
-    """
-    accept = search_cfg.get("location_accept", [])
-    reject = search_cfg.get("location_reject_non_remote", [])
+    """Extract accept/reject location lists from search config."""
+    loc_block = search_cfg.get("location", {})
+    accept = search_cfg.get("location_accept") or loc_block.get("accept_patterns", [])
+    reject = search_cfg.get("location_reject_non_remote") or loc_block.get("reject_patterns", [])
     return accept, reject
+
+
+def _get_boards(search_cfg: dict) -> list[str]:
+    """Job boards to search (boards or sites key in YAML)."""
+    boards = search_cfg.get("boards") or search_cfg.get("sites")
+    if boards:
+        return list(boards)
+    return ["indeed", "linkedin", "zip_recruiter"]
+
+
+def _get_user_experience_years(search_cfg: dict) -> int | None:
+    """Experience years from filters block or profile.json."""
+    filt = search_cfg.get("filters", {})
+    if filt.get("experience_years") is not None:
+        try:
+            return int(filt["experience_years"])
+        except (TypeError, ValueError):
+            pass
+    try:
+        profile = config.load_profile()
+        raw = profile.get("experience", {}).get("years_of_experience_total")
+        return int(raw) if raw not in (None, "") else None
+    except (FileNotFoundError, TypeError, ValueError):
+        return None
+
+
+def _title_excluded(title: str | None, exclude: list[str]) -> bool:
+    if not title or not exclude:
+        return False
+    t = title.lower()
+    return any(ex.lower().strip() in t for ex in exclude if ex)
+
+
+def _title_must_contain(title: str | None, required: list[str]) -> bool:
+    if not required:
+        return True
+    if not title:
+        return False
+    t = title.lower()
+    return any(r.lower().strip() in t for r in required if r)
+
+
+def _experience_filter_ok(
+    title: str | None,
+    description: str | None,
+    user_years: int | None,
+    search_cfg: dict,
+) -> bool:
+    """Filter jobs by seniority and stated years-of-experience requirements."""
+    if not user_years:
+        return True
+
+    filters = search_cfg.get("filters", {})
+    title_l = (title or "").lower()
+    text = f"{title_l} {description or ''}".lower()
+
+    if filters.get("skip_senior_titles", True) and user_years < 5:
+        senior_kw = filters.get("senior_keywords") or [
+            "senior ", "staff ", "principal ", "sr. ", "lead engineer",
+            "engineering lead", "architect ", "director ",
+        ]
+        if any(kw.lower() in title_l for kw in senior_kw):
+            return False
+
+    max_required = filters.get("max_years_required")
+    if max_required is not None:
+        cap = int(max_required)
+    else:
+        cap = user_years + int(filters.get("experience_slack_years", 2))
+
+    for m in re.finditer(
+        r"(\d+)\+?\s*(?:years?|yrs?)(?:\s+of)?\s+(?:of\s+)?experience",
+        text,
+    ):
+        if int(m.group(1)) > cap:
+            return False
+
+    return True
+
+
+def _apply_job_filters(df, search_cfg: dict) -> tuple[object, int]:
+    """Filter JobSpy DataFrame before storing. Returns (df, filtered_count)."""
+    if df is None or len(df) == 0:
+        return df, 0
+
+    before = len(df)
+    filters = search_cfg.get("filters", {})
+    exclude = filters.get("exclude_titles") or search_cfg.get("exclude_titles") or []
+    must_contain = filters.get("title_must_contain") or []
+    user_years = _get_user_experience_years(search_cfg)
+
+    def _row_ok(row) -> bool:
+        title = str(row.get("title", "")) if str(row.get("title", "")) != "nan" else ""
+        desc = str(row.get("description", "")) if str(row.get("description", "")) != "nan" else ""
+        if _title_excluded(title, exclude):
+            return False
+        if not _title_must_contain(title, must_contain):
+            return False
+        if not _experience_filter_ok(title, desc, user_years, search_cfg):
+            return False
+        return True
+
+    df = df[df.apply(_row_ok, axis=1)]
+    return df, before - len(df)
 
 
 def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> bool:
@@ -195,6 +298,7 @@ def _run_one_search(
     accept_locs: list[str],
     reject_locs: list[str],
     glassdoor_map: dict,
+    search_cfg: dict | None = None,
 ) -> dict:
     """Run a single search query and store results in DB."""
     s = search
@@ -209,6 +313,15 @@ def _run_one_search(
 
     all_dfs = []
 
+    distance = defaults.get("distance")
+    job_type = defaults.get("job_type") or search.get("job_type")
+    easy_apply = defaults.get("easy_apply")
+    country = defaults.get("country_indeed") or (
+        search_cfg.get("country", "usa") if search_cfg else "usa"
+    )
+    if isinstance(country, str) and country.upper() in ("USA", "US"):
+        country = "usa"
+
     # Run non-Glassdoor sites with original location
     if other_sites:
         kwargs = {
@@ -218,9 +331,15 @@ def _run_one_search(
             "results_wanted": results_per_site,
             "hours_old": hours_old,
             "description_format": "markdown",
-            "country_indeed": defaults.get("country_indeed", "usa"),
+            "country_indeed": country,
             "verbose": 0,
         }
+        if distance is not None:
+            kwargs["distance"] = int(distance)
+        if job_type:
+            kwargs["job_type"] = str(job_type).lower()
+        if easy_apply is not None and "linkedin" in other_sites:
+            kwargs["easy_apply"] = bool(easy_apply)
         if s.get("remote"):
             kwargs["is_remote"] = True
         if proxy_config:
@@ -242,8 +361,13 @@ def _run_one_search(
             "results_wanted": results_per_site,
             "hours_old": hours_old,
             "description_format": "markdown",
+            "country_indeed": country,
             "verbose": 0,
         }
+        if distance is not None:
+            gd_kwargs["distance"] = int(distance)
+        if job_type:
+            gd_kwargs["job_type"] = str(job_type).lower()
         if s.get("remote"):
             gd_kwargs["is_remote"] = True
         if proxy_config:
@@ -274,14 +398,20 @@ def _run_one_search(
         str(row.get("location", "")) if str(row.get("location", "")) != "nan" else None,
         accept_locs, reject_locs,
     ), axis=1)]
-    filtered = before - len(df)
+    loc_filtered = before - len(df)
+
+    cfg = search_cfg or {}
+    df, rule_filtered = _apply_job_filters(df, cfg)
+    filtered = loc_filtered + rule_filtered
 
     conn = get_connection()
     new, existing = store_jobspy_results(conn, df, s["query"])
 
     msg = f"[{label}] {before} results -> {new} new, {existing} dupes"
-    if filtered:
-        msg += f", {filtered} filtered (location)"
+    if loc_filtered:
+        msg += f", {loc_filtered} filtered (location)"
+    if rule_filtered:
+        msg += f", {rule_filtered} filtered (title/experience)"
     log.info(msg)
 
     return {"new": new, "existing": existing, "errors": 0, "filtered": filtered, "total": before, "label": label}
@@ -369,7 +499,7 @@ def _full_crawl(
 ) -> dict:
     """Run all search queries from search config across all locations."""
     if sites is None:
-        sites = ["indeed", "linkedin", "zip_recruiter"]
+        sites = _get_boards(search_cfg)
 
     # Build search combinations from config
     queries = search_cfg.get("queries", [])
@@ -412,6 +542,7 @@ def _full_crawl(
             s, sites, results_per_site, hours_old,
             proxy_config, defaults, max_retries,
             accept_locs, reject_locs, glassdoor_map,
+            search_cfg=search_cfg,
         )
         completed += 1
         total_new += result["new"]
@@ -461,7 +592,7 @@ def run_discovery(cfg: dict | None = None) -> dict:
         return {"new": 0, "existing": 0, "errors": 0, "db_total": 0, "queries": 0}
 
     proxy = cfg.get("proxy")
-    sites = cfg.get("sites")
+    sites = cfg.get("boards") or cfg.get("sites")
     results_per_site = cfg.get("defaults", {}).get("results_per_site", 100)
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Dashboard — ApplyPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: "class" };</script>
+</head>
+<body class="min-h-full bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
+
+  <div id="app-shell"></div>
+
+  <div id="app-content" class="min-h-screen pt-14 pb-[4.5rem] md:pb-0 md:ml-56 transition-[margin] duration-200 ease-in-out">
+    <main class="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8 space-y-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold">Dashboard</h1>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Click refresh to update stats, logs, and status</p>
+        </div>
+        <button type="button" id="btn-refresh-all" title="Refresh all data"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 text-sm font-medium shrink-0">
+          <span id="refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="stats-grid">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Total</div><div class="text-2xl font-bold mt-1" id="s-total">—</div></div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Scored</div><div class="text-2xl font-bold mt-1" id="s-scored">—</div></div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Tailored</div><div class="text-2xl font-bold mt-1" id="s-tailored">—</div></div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Ready</div><div class="text-2xl font-bold mt-1" id="s-ready">—</div></div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 col-span-2 sm:col-span-1"><div class="text-xs text-gray-500 uppercase">Applied</div><div class="text-2xl font-bold mt-1" id="s-applied">—</div></div>
+      </div>
+
+      <div id="resume-mode-card" class="rounded-xl border p-4 border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30">
+        <p class="text-sm" id="resume-mode-label">Loading resume mode...</p>
+        <a href="/setup" class="inline-block mt-2 text-sm text-blue-600 dark:text-blue-400 hover:underline">Change in Setup →</a>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+        <h2 class="font-semibold text-lg mb-2">Run Pipeline</h2>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Turn on <strong>Use My CV</strong> in Setup to skip AI tailoring.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mb-4">
+          <div><label class="text-xs font-medium text-gray-500">Min Score</label><input type="number" id="min-score" value="7" min="1" max="10" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"></div>
+          <div><label class="text-xs font-medium text-gray-500">Workers</label><input type="number" id="workers" value="1" min="1" max="8" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"></div>
+          <div><label class="text-xs font-medium text-gray-500">Validation</label><select id="validation" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"><option value="normal">Normal</option><option value="lenient" selected>Lenient</option><option value="strict">Strict</option></select></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-run-process" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Process DB Jobs</button>
+          <button id="btn-run-all" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-sm font-medium">Full Pipeline</button>
+          <button id="btn-run-discover" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-sm font-medium">Discover Only</button>
+        </div>
+        <p id="pipeline-status" class="mt-3 text-sm text-gray-500 dark:text-gray-400"></p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-3">Assign My CV</h2>
+          <button id="btn-assign-cv" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Assign CV to Ready Jobs</button>
+          <p id="assign-status" class="mt-2 text-sm text-gray-500"></p>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-3">Auto Apply <span class="text-gray-400 font-normal">(<span id="apply-queue">—</span> ready)</span></h2>
+          <button id="btn-apply-all" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">Apply All Ready</button>
+          <p id="apply-status" class="mt-2 text-sm text-gray-500"></p>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold">Pipeline Logs <span id="log-count" class="text-gray-400 font-normal text-sm"></span></h2>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btn-refresh-logs" title="Refresh logs"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 font-medium">
+              <span id="logs-refresh-icon" class="inline-flex" aria-hidden="true"></span>
+              Refresh
+            </button>
+            <button type="button" id="btn-clear-logs" class="px-3 py-1.5 text-xs rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 font-medium">Clear</button>
+          </div>
+        </div>
+        <div id="log-viewer" class="h-48 overflow-y-auto rounded-lg bg-gray-950 text-gray-100 p-3 font-mono text-xs">Waiting for pipeline...</div>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden">
+        <h2 class="font-semibold p-5 pb-0">Recent Jobs <span id="recent-count" class="text-gray-400 font-normal text-sm"></span></h2>
+        <div class="overflow-x-auto mt-3">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50 dark:bg-gray-800/50 text-left text-xs uppercase text-gray-500">
+              <tr><th class="px-4 py-2">Title</th><th class="px-4 py-2 hidden sm:table-cell">Site</th><th class="px-4 py-2 hidden md:table-cell">Location</th><th class="px-4 py-2">Score</th><th class="px-4 py-2">Action</th></tr>
+            </thead>
+            <tbody id="recent-jobs-body" class="divide-y divide-gray-100 dark:divide-gray-800"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+        <h2 class="font-semibold mb-1">System Health</h2>
+        <p class="text-sm text-gray-500 mb-4">Tier <strong id="tier">—</strong></p>
+        <ul id="health-list" class="space-y-2 text-sm"></ul>
+        <div class="flex flex-wrap gap-2 mt-4">
+          <a href="/setup" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-sm font-medium">Setup</a>
+          <a href="/jobs" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">View Jobs</a>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/layout.js"></script>
+  <script>
+    mountShell("dashboard");
+    document.getElementById("refresh-icon").innerHTML = icon("refresh", "w-4 h-4");
+    document.getElementById("logs-refresh-icon").innerHTML = icon("refresh", "w-3.5 h-3.5");
+
+    const btnCls = "px-3 py-1 rounded-md text-xs font-medium";
+    let useBaseResume = false;
+
+    async function loadStats() {
+      const s = await api("/api/stats");
+      document.getElementById("s-total").textContent = s.total;
+      document.getElementById("s-scored").textContent = s.scored;
+      document.getElementById("s-tailored").textContent = s.tailored;
+      document.getElementById("s-ready").textContent = s.ready_to_apply;
+      document.getElementById("s-applied").textContent = s.applied;
+    }
+
+    async function loadHealth() {
+      const h = await api("/api/health");
+      document.getElementById("tier").textContent = h.tier;
+      document.getElementById("health-list").innerHTML = h.checks.map((c) => {
+        const dot = c.status === "ok" ? "bg-emerald-500" : c.status === "warn" ? "bg-amber-500" : "bg-red-500";
+        return `<li class="flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span><strong class="shrink-0">${esc(c.name)}</strong><span class="ml-auto text-xs text-gray-500 truncate">${esc(c.note)}</span></li>`;
+      }).join("");
+    }
+
+    async function loadResumeMode() {
+      const m = await api("/api/resume/mode");
+      useBaseResume = !!m.use_base_resume;
+      const card = document.getElementById("resume-mode-card");
+      const label = document.getElementById("resume-mode-label");
+      if (useBaseResume) {
+        card.className = "rounded-xl border p-4 border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30";
+        label.innerHTML = "<strong>Use My CV is ON</strong> — same resume for every job.";
+      } else {
+        card.className = "rounded-xl border p-4 border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30";
+        label.innerHTML = "<strong>AI tailoring is ON</strong> — toggle <strong>Use My CV</strong> in <a href='/setup' class='underline'>Setup</a>.";
+      }
+    }
+
+    async function loadRecentJobs() {
+      const data = await api("/api/jobs/recent?limit=30");
+      document.getElementById("recent-count").textContent = `(${data.count})`;
+      const tbody = document.getElementById("recent-jobs-body");
+      if (!data.jobs.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No jobs yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.jobs.map((j) => {
+        const link = esc(j.application_url || j.url);
+        const applied = j.apply_status === "applied" || j.applied_at;
+        return `<tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+          <td class="px-4 py-2 max-w-[200px] truncate">${esc(j.title || "Untitled")}</td>
+          <td class="px-4 py-2 hidden sm:table-cell">${esc(j.site || "—")}</td>
+          <td class="px-4 py-2 hidden md:table-cell truncate max-w-[120px]">${esc(j.location || "—")}</td>
+          <td class="px-4 py-2"><span class="px-2 py-0.5 rounded text-xs font-medium ${scoreClass(j.fit_score)}">${j.fit_score ?? "—"}</span></td>
+          <td class="px-4 py-2">${!applied ? `<a href="${link}" target="_blank" class="${btnCls} bg-blue-600 text-white">Apply</a>` : `<span class="text-emerald-600 text-xs">applied</span>`}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    async function loadLogs() {
+      const data = await api("/api/logs?limit=150");
+      document.getElementById("log-count").textContent = `(${data.count})`;
+      const viewer = document.getElementById("log-viewer");
+      if (!data.logs.length) { viewer.textContent = "No logs yet."; return; }
+      viewer.innerHTML = data.logs.map((ln) => {
+        const c = ln.level === "ERROR" ? "text-red-400" : ln.level === "WARNING" ? "text-amber-400" : "text-gray-300";
+        return `<div class="${c}">[${esc(ln.level)}] ${esc(ln.message)}</div>`;
+      }).join("");
+      viewer.scrollTop = viewer.scrollHeight;
+    }
+
+    async function loadApplyQueue() {
+      const q = await api(`/api/apply/queue?min_score=${+document.getElementById("min-score").value}`);
+      document.getElementById("apply-queue").textContent = q.count;
+    }
+
+    async function loadApplyStatus() {
+      const st = await api("/api/apply/status");
+      const el = document.getElementById("apply-status");
+      const btn = document.getElementById("btn-apply-all");
+      if (st.running) {
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()}${st.mode === "all" ? `Applying ${st.total}...` : "Applying..."}</span>`;
+        btn.disabled = true;
+      } else {
+        btn.disabled = false;
+        if (st.error) { el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`; loadStats(); loadApplyQueue(); }
+        else if (st.success) { el.textContent = "Done."; loadStats(); loadApplyQueue(); loadRecentJobs(); }
+        else el.textContent = "";
+      }
+    }
+
+    async function loadPipelineStatus() {
+      const st = await api("/api/pipeline/status");
+      const el = document.getElementById("pipeline-status");
+      const btns = ["btn-run-all","btn-run-discover","btn-run-process"].map((id) => document.getElementById(id));
+      if (st.running) {
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Running...</span>`;
+        btns.forEach((b) => b.disabled = true);
+        loadLogs(); loadRecentJobs();
+      } else {
+        btns.forEach((b) => b.disabled = false);
+        if (st.error) el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`;
+        else if (st.elapsed != null) { el.textContent = `Finished in ${st.elapsed.toFixed(1)}s`; loadStats(); loadRecentJobs(); loadApplyQueue(); }
+        else el.textContent = "";
+      }
+    }
+
+    async function runPipeline(stages) {
+      try {
+        await api("/api/pipeline/run", { method: "POST", body: JSON.stringify({
+          stages, min_score: +document.getElementById("min-score").value,
+          workers: +document.getElementById("workers").value, validation: document.getElementById("validation").value,
+        })});
+        toast("Pipeline started");
+        await refreshAll();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function refreshAll() {
+      const btn = document.getElementById("btn-refresh-all");
+      const icon = document.getElementById("refresh-icon");
+      btn.disabled = true;
+      icon.querySelector("svg")?.classList.add("animate-spin");
+      try {
+        await Promise.all([
+          loadStats(),
+          loadHealth(),
+          loadResumeMode(),
+          loadRecentJobs(),
+          loadLogs(),
+          loadApplyQueue(),
+          loadPipelineStatus(),
+          loadApplyStatus(),
+        ]);
+      } catch (e) {
+        toast(e.message, "error");
+      } finally {
+        btn.disabled = false;
+        icon.querySelector("svg")?.classList.remove("animate-spin");
+      }
+    }
+
+    document.getElementById("btn-assign-cv").onclick = async () => {
+      try {
+        const r = await api(`/api/jobs/assign-base-resume?min_score=${+document.getElementById("min-score").value}`, { method: "POST" });
+        document.getElementById("assign-status").textContent = `Assigned to ${r.assigned} job(s).`;
+        toast(`CV assigned to ${r.assigned} jobs`); loadStats(); loadApplyQueue();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    document.getElementById("btn-run-process").onclick = () => runPipeline(useBaseResume ? ["enrich","score","tailor"] : ["enrich","score","tailor","cover","pdf"]);
+    document.getElementById("btn-run-all").onclick = () => runPipeline(["all"]);
+    document.getElementById("btn-run-discover").onclick = () => runPipeline(["discover"]);
+    document.getElementById("btn-apply-all").onclick = async () => {
+      const minScore = +document.getElementById("min-score").value;
+      const q = await api(`/api/apply/queue?min_score=${minScore}`);
+      if (!q.count) { toast("No jobs ready", "error"); return; }
+      if (!confirm(`Apply to ${q.count} job(s)?`)) return;
+      try {
+        await api("/api/apply/all", { method: "POST", body: JSON.stringify({ min_score: minScore, dry_run: false, model: "haiku", workers: 1 }) });
+        toast("Apply started");
+        await refreshAll();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    document.getElementById("min-score").onchange = loadApplyQueue;
+    document.getElementById("btn-refresh-logs").onclick = async () => {
+      const btn = document.getElementById("btn-refresh-logs");
+      const iconEl = document.getElementById("logs-refresh-icon").querySelector("svg");
+      btn.disabled = true;
+      iconEl?.classList.add("animate-spin");
+      try {
+        await loadLogs();
+      } catch (e) {
+        toast(e.message, "error");
+      } finally {
+        btn.disabled = false;
+        iconEl?.classList.remove("animate-spin");
+      }
+    };
+    document.getElementById("btn-clear-logs").onclick = async () => { await api("/api/logs/clear", { method: "POST" }); loadLogs(); };
+    document.getElementById("btn-refresh-all").onclick = refreshAll;
+
+    refreshAll();
+  </script>
+</body>
+</html>

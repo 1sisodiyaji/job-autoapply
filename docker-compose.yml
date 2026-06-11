@@ -1,0 +1,32 @@
+# Local LLM for ApplyPilot (no Gemini rate limits)
+#
+# Start:   docker compose up -d
+# Pull model (first time only, ~2GB, under 4GB RAM):
+#   docker exec applypilot-ollama ollama pull llama3.2:3b
+# Google alternative: docker exec applypilot-ollama ollama pull gemma2:2b
+#
+# Then set in ~/.applypilot/.env (comment out GEMINI_API_KEY):
+#   LLM_PROVIDER=ollama
+#   LLM_URL=http://127.0.0.1:11434/v1
+#   LLM_MODEL=llama3.2:3b
+#
+# Restart: applypilot serve
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: applypilot-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  ollama_data:

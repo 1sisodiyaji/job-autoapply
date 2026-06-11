@@ -1,0 +1,560 @@
+"""FastAPI application for the ApplyPilot web UI."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import threading
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from applypilot.config import ensure_dirs, get_tier, load_env
+from applypilot.database import (
+    count_auto_apply_queue,
+    get_jobs_by_stage,
+    get_stats,
+    init_db,
+    is_job_applied,
+)
+from applypilot.web import io
+from applypilot.web.logs import clear_logs, get_logs, install_web_logging
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+# Background task state (in-memory only; pipeline data stays in core files/DB)
+_state_lock = threading.Lock()
+_pipeline_state: dict[str, Any] = {
+    "running": False,
+    "stages": [],
+    "error": None,
+    "elapsed": None,
+    "current_stage": None,
+}
+_apply_state: dict[str, Any] = {
+    "running": False,
+    "mode": None,
+    "url": None,
+    "total": 0,
+    "error": None,
+    "success": None,
+}
+
+
+# ---------------------------------------------------------------------------
+# Request models
+# ---------------------------------------------------------------------------
+
+class ProfilePayload(BaseModel):
+    profile: dict[str, Any]
+
+
+class SearchesPayload(BaseModel):
+    searches: dict[str, Any]
+
+
+class SettingsPayload(BaseModel):
+    values: dict[str, str]
+
+
+class ResumeTextPayload(BaseModel):
+    content: str
+
+
+class PipelineRunPayload(BaseModel):
+    stages: list[str] = Field(default_factory=lambda: ["all"])
+    min_score: int = 7
+    workers: int = 1
+    validation: str = "normal"
+    dry_run: bool = False
+
+
+class ApplyPayload(BaseModel):
+    url: str
+    min_score: int = 7
+    dry_run: bool = False
+    model: str = "haiku"
+
+
+class ApplyAllPayload(BaseModel):
+    min_score: int = 7
+    dry_run: bool = False
+    model: str = "haiku"
+    workers: int = 1
+
+
+# ---------------------------------------------------------------------------
+# App factory
+# ---------------------------------------------------------------------------
+
+def create_app() -> FastAPI:
+    """Build and return the FastAPI application."""
+    app = FastAPI(title="ApplyPilot", version="0.3.0")
+
+    @app.on_event("startup")
+    def _startup() -> None:
+        load_env()
+        ensure_dirs()
+        init_db()
+        install_web_logging()
+
+    # --- Static pages ---
+
+    @app.get("/", response_class=HTMLResponse)
+    def page_dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def page_setup() -> FileResponse:
+        return FileResponse(STATIC_DIR / "setup.html")
+
+    @app.get("/jobs", response_class=HTMLResponse)
+    def page_jobs() -> FileResponse:
+        return FileResponse(STATIC_DIR / "jobs.html")
+
+    # --- Profile (file I/O) ---
+
+    @app.get("/api/profile")
+    def api_get_profile() -> dict[str, Any]:
+        from applypilot.config import PROFILE_PATH
+
+        profile = io.read_profile()
+        if profile.get("personal", {}).get("password"):
+            profile["personal"]["password"] = "***"
+        return {"profile": profile, "path": str(PROFILE_PATH)}
+
+    @app.post("/api/profile")
+    def api_save_profile(payload: ProfilePayload) -> dict[str, str]:
+        profile = payload.profile
+        existing = io.read_profile()
+        new_pw = profile.get("personal", {}).get("password", "")
+        if not new_pw or new_pw == "***":
+            if existing.get("personal", {}).get("password"):
+                profile.setdefault("personal", {})["password"] = existing["personal"]["password"]
+        path = io.write_profile(profile)
+        return {"status": "saved", "path": str(path)}
+
+    # --- Resume (file I/O) ---
+
+    @app.get("/api/resume")
+    def api_resume_status() -> dict[str, Any]:
+        return io.resume_status()
+
+    @app.get("/api/resume/content")
+    def api_resume_content() -> dict[str, str]:
+        from applypilot.config import RESUME_PATH
+        if not RESUME_PATH.exists():
+            return {"content": ""}
+        return {"content": RESUME_PATH.read_text(encoding="utf-8", errors="replace")}
+
+    @app.post("/api/resume/text")
+    def api_save_resume_text(payload: ResumeTextPayload) -> dict[str, str]:
+        path = io.save_resume_text(payload.content)
+        return {"status": "saved", "path": str(path)}
+
+    @app.post("/api/resume/upload")
+    async def api_upload_resume(file: UploadFile = File(...)) -> dict[str, str]:
+        content = await file.read()
+        try:
+            path = io.save_resume_file(file.filename or "resume.txt", content)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"status": "saved", "path": str(path), "filename": file.filename or ""}
+
+    # --- Searches (file I/O) ---
+
+    @app.get("/api/searches")
+    def api_get_searches() -> dict[str, Any]:
+        return {"searches": io.read_searches(), "path": str(io.SEARCH_CONFIG_PATH)}
+
+    @app.post("/api/searches")
+    def api_save_searches(payload: SearchesPayload) -> dict[str, str]:
+        path = io.write_searches(payload.searches)
+        return {"status": "saved", "path": str(path)}
+
+    # --- Settings / .env (file I/O) ---
+
+    @app.get("/api/settings")
+    def api_get_settings() -> dict[str, Any]:
+        return io.read_settings(mask_secrets=True)
+
+    @app.post("/api/settings")
+    def api_save_settings(payload: SettingsPayload) -> dict[str, str]:
+        path = io.write_settings(payload.values)
+        load_env()
+        from applypilot.llm import reset_client
+        reset_client()
+        return {"status": "saved", "path": str(path)}
+
+    @app.get("/api/llm/status")
+    def api_llm_status() -> dict[str, Any]:
+        """Check which LLM is active and whether Ollama is reachable."""
+        import httpx
+        from applypilot.llm import get_provider_info, reset_client
+
+        load_env()
+        reset_client()
+        info = get_provider_info()
+        result: dict[str, Any] = {"active": info, "ollama": {"reachable": False, "models": []}}
+
+        if info["provider"] == "ollama":
+            ollama_base = info["base_url"].replace("/v1", "")
+            try:
+                resp = httpx.get(f"{ollama_base}/api/tags", timeout=5.0)
+                resp.raise_for_status()
+                tags = resp.json()
+                result["ollama"]["reachable"] = True
+                result["ollama"]["models"] = [m.get("name") for m in tags.get("models", [])]
+                result["ollama"]["model_ready"] = info["model"] in result["ollama"]["models"]
+            except Exception as e:
+                result["ollama"]["error"] = str(e)
+
+        return result
+
+    # --- Jobs (read from core storage; no new DB) ---
+
+    @app.get("/api/stats")
+    def api_stats() -> dict[str, Any]:
+        return get_stats()
+
+    @app.get("/api/jobs")
+    def api_jobs(
+        stage: str = Query("scored", description="Pipeline stage filter"),
+        min_score: int | None = Query(None),
+        limit: int = Query(100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        jobs = get_jobs_by_stage(stage=stage, min_score=min_score, limit=limit)
+        return {"jobs": jobs, "count": len(jobs), "stage": stage}
+
+    @app.get("/api/jobs/ready")
+    def api_jobs_ready(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+        jobs = get_jobs_by_stage(stage="pending_apply", limit=limit)
+        return {"jobs": jobs, "count": len(jobs)}
+
+    @app.get("/api/jobs/recent")
+    def api_jobs_recent(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+        """Recently discovered jobs with links for the dashboard table."""
+        from applypilot.database import get_connection
+
+        conn = get_connection()
+        rows = conn.execute(
+            """
+            SELECT url, title, site, location, fit_score, discovered_at,
+                   application_url, apply_status, tailored_resume_path
+            FROM jobs
+            ORDER BY discovered_at DESC NULLS LAST
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        jobs = [dict(zip(r.keys(), r)) for r in rows] if rows else []
+        return {"jobs": jobs, "count": len(jobs)}
+
+    @app.get("/api/logs")
+    def api_logs(
+        limit: int = Query(200, ge=1, le=1000),
+        level: str | None = Query(None),
+    ) -> dict[str, Any]:
+        lines = get_logs(limit=limit, level=level)
+        return {"logs": lines, "count": len(lines)}
+
+    @app.post("/api/logs/clear")
+    def api_logs_clear() -> dict[str, str]:
+        clear_logs()
+        return {"status": "cleared"}
+
+    # --- Health / tier ---
+
+    @app.get("/api/health")
+    def api_health() -> dict[str, Any]:
+        from applypilot.config import (
+            ENV_PATH,
+            PROFILE_PATH,
+            RESUME_PATH,
+            SEARCH_CONFIG_PATH,
+            get_chrome_path,
+        )
+
+        checks: list[dict[str, str]] = []
+
+        checks.append({
+            "name": "profile.json",
+            "status": "ok" if PROFILE_PATH.exists() else "missing",
+            "note": str(PROFILE_PATH),
+        })
+        checks.append({
+            "name": "resume.txt",
+            "status": "ok" if RESUME_PATH.exists() else "missing",
+            "note": str(RESUME_PATH),
+        })
+        checks.append({
+            "name": "searches.yaml",
+            "status": "ok" if SEARCH_CONFIG_PATH.exists() else "warn",
+            "note": str(SEARCH_CONFIG_PATH),
+        })
+        checks.append({
+            "name": ".env",
+            "status": "ok" if ENV_PATH.exists() else "warn",
+            "note": str(ENV_PATH),
+        })
+
+        try:
+            import jobspy  # noqa: F401
+            checks.append({"name": "python-jobspy", "status": "ok", "note": "installed"})
+        except ImportError:
+            checks.append({"name": "python-jobspy", "status": "warn", "note": "not installed"})
+
+        from applypilot.llm import get_provider_info
+
+        try:
+            info = get_provider_info()
+            llm_ok = True
+            if info["provider"] == "ollama":
+                llm_note = f"Ollama — {info['model']} @ {info['base_url']}"
+            elif info["provider"] == "gemini":
+                llm_note = f"Gemini — {info['model']}"
+            elif info["provider"] == "openai":
+                llm_note = f"OpenAI — {info['model']}"
+            else:
+                llm_note = f"{info['provider']} — {info['model']} @ {info['base_url']}"
+        except RuntimeError as e:
+            llm_ok = False
+            llm_note = str(e)
+
+        checks.append({
+            "name": "LLM provider",
+            "status": "ok" if llm_ok else "missing",
+            "note": llm_note,
+        })
+
+        claude = shutil.which("claude")
+        claude_ok = False
+        claude_note = claude or "needed for auto-apply"
+        if claude:
+            try:
+                import subprocess as _sp
+                r = _sp.run(
+                    [claude, "--version"],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                claude_ok = r.returncode == 0
+                if claude_ok:
+                    claude_note = (r.stdout or r.stderr or "").strip() or claude
+                else:
+                    claude_note = f"found at {claude} but cannot run (restart server?)"
+            except OSError:
+                claude_note = f"found at {claude} but spawn failed — use full path (Windows)"
+        checks.append({
+            "name": "Claude Code CLI",
+            "status": "ok" if claude_ok else "missing",
+            "note": claude_note,
+        })
+
+        try:
+            chrome = get_chrome_path()
+            checks.append({"name": "Chrome", "status": "ok", "note": chrome})
+        except FileNotFoundError:
+            checks.append({"name": "Chrome", "status": "missing", "note": "needed for auto-apply"})
+
+        npx = shutil.which("npx")
+        checks.append({
+            "name": "Node.js (npx)",
+            "status": "ok" if npx else "missing",
+            "note": npx or "needed for auto-apply",
+        })
+
+        tier = get_tier()
+        return {"tier": tier, "checks": checks, "resume": io.resume_status()}
+
+    # --- Pipeline (calls existing core; runs in background thread) ---
+
+    @app.get("/api/pipeline/status")
+    def api_pipeline_status() -> dict[str, Any]:
+        with _state_lock:
+            return dict(_pipeline_state)
+
+    @app.post("/api/pipeline/run")
+    def api_pipeline_run(payload: PipelineRunPayload) -> dict[str, str]:
+        with _state_lock:
+            if _pipeline_state["running"]:
+                raise HTTPException(status_code=409, detail="Pipeline already running")
+
+        def _run() -> None:
+            with _state_lock:
+                _pipeline_state["running"] = True
+                _pipeline_state["error"] = None
+                _pipeline_state["stages"] = []
+                _pipeline_state["elapsed"] = None
+                _pipeline_state["current_stage"] = "starting"
+
+            try:
+                from applypilot.pipeline import run_pipeline
+
+                result = run_pipeline(
+                    stages=payload.stages,
+                    min_score=payload.min_score,
+                    dry_run=payload.dry_run,
+                    stream=False,
+                    workers=payload.workers,
+                    validation_mode=payload.validation,
+                )
+                with _state_lock:
+                    _pipeline_state["stages"] = result.get("stages", [])
+                    _pipeline_state["elapsed"] = result.get("elapsed")
+                    if result.get("errors"):
+                        _pipeline_state["error"] = str(result["errors"])
+            except Exception as e:
+                log.exception("Pipeline failed")
+                with _state_lock:
+                    _pipeline_state["error"] = str(e)
+            finally:
+                with _state_lock:
+                    _pipeline_state["running"] = False
+
+        threading.Thread(target=_run, daemon=True, name="web-pipeline").start()
+        return {"status": "started"}
+
+    # --- Apply (calls existing core for a single job) ---
+
+    @app.get("/api/apply/status")
+    def api_apply_status() -> dict[str, Any]:
+        with _state_lock:
+            return dict(_apply_state)
+
+    @app.get("/api/apply/queue")
+    def api_apply_queue(min_score: int = Query(7, ge=1, le=10)) -> dict[str, int]:
+        """How many jobs are waiting for auto-apply (excludes already applied)."""
+        return {"count": count_auto_apply_queue(min_score=min_score), "min_score": min_score}
+
+    @app.post("/api/apply")
+    def api_apply_job(payload: ApplyPayload) -> dict[str, str]:
+        if is_job_applied(payload.url):
+            raise HTTPException(status_code=409, detail="Job already applied — skipped")
+
+        with _state_lock:
+            if _apply_state["running"]:
+                raise HTTPException(status_code=409, detail="Apply already running")
+
+        def _run_apply() -> None:
+            with _state_lock:
+                _apply_state["running"] = True
+                _apply_state["mode"] = "single"
+                _apply_state["url"] = payload.url
+                _apply_state["total"] = 1
+                _apply_state["error"] = None
+                _apply_state["success"] = None
+
+            try:
+                from applypilot.apply.launcher import main as apply_main
+
+                apply_main(
+                    limit=1,
+                    target_url=payload.url,
+                    min_score=payload.min_score,
+                    dry_run=payload.dry_run,
+                    model=payload.model,
+                    workers=1,
+                )
+                with _state_lock:
+                    _apply_state["success"] = True
+            except Exception as e:
+                log.exception("Apply failed for %s", payload.url)
+                with _state_lock:
+                    _apply_state["error"] = str(e)
+                    _apply_state["success"] = False
+            finally:
+                with _state_lock:
+                    _apply_state["running"] = False
+                    _apply_state["mode"] = None
+
+        threading.Thread(target=_run_apply, daemon=True, name="web-apply").start()
+        return {"status": "started", "url": payload.url}
+
+    @app.post("/api/apply/all")
+    def api_apply_all(payload: ApplyAllPayload) -> dict[str, Any]:
+        """Auto-apply to every eligible job in the DB (no re-scrape)."""
+        queue_count = count_auto_apply_queue(min_score=payload.min_score)
+        if queue_count == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="No jobs ready for auto-apply (need tailored resume + not yet applied)",
+            )
+
+        with _state_lock:
+            if _apply_state["running"]:
+                raise HTTPException(status_code=409, detail="Apply already running")
+
+        def _run_apply_all() -> None:
+            with _state_lock:
+                _apply_state["running"] = True
+                _apply_state["mode"] = "all"
+                _apply_state["url"] = None
+                _apply_state["total"] = queue_count
+                _apply_state["error"] = None
+                _apply_state["success"] = None
+
+            try:
+                from applypilot.apply.launcher import main as apply_main
+
+                apply_main(
+                    limit=queue_count,
+                    target_url=None,
+                    min_score=payload.min_score,
+                    dry_run=payload.dry_run,
+                    model=payload.model,
+                    workers=max(1, min(payload.workers, 4)),
+                )
+                with _state_lock:
+                    _apply_state["success"] = True
+            except Exception as e:
+                log.exception("Apply-all failed")
+                with _state_lock:
+                    _apply_state["error"] = str(e)
+                    _apply_state["success"] = False
+            finally:
+                with _state_lock:
+                    _apply_state["running"] = False
+                    _apply_state["mode"] = None
+
+        threading.Thread(target=_run_apply_all, daemon=True, name="web-apply-all").start()
+        return {"status": "started", "count": queue_count}
+
+    @app.post("/api/jobs/assign-base-resume")
+    def api_assign_base_resume(min_score: int = Query(7, ge=1, le=10)) -> dict[str, Any]:
+        """Use your saved CV for all eligible jobs — no AI tailoring."""
+        from applypilot.scoring.base_resume import assign_base_resume
+
+        try:
+            result = assign_base_resume(min_score=min_score)
+            return {"status": "ok", **result}
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from e
+
+    @app.get("/api/resume/mode")
+    def api_resume_mode() -> dict[str, Any]:
+        from applypilot.scoring.base_resume import use_base_resume
+
+        return {"use_base_resume": use_base_resume()}
+
+    @app.post("/api/jobs/mark-applied")
+    def api_mark_applied(url: str = Query(...)) -> dict[str, str]:
+        from applypilot.apply.launcher import mark_job
+        mark_job(url, "applied")
+        return {"status": "applied", "url": url}
+
+    @app.post("/api/jobs/mark-failed")
+    def api_mark_failed(url: str = Query(...), reason: str = Query("manual")) -> dict[str, str]:
+        from applypilot.apply.launcher import mark_job
+        mark_job(url, "failed", reason=reason)
+        return {"status": "failed", "url": url}
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    return app

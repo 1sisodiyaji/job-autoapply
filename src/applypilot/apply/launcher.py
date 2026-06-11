@@ -11,12 +11,14 @@ import logging
 import os
 import platform
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,15 +62,30 @@ if platform.system() != "Windows":
 
 
 # ---------------------------------------------------------------------------
+# Executable resolution (Windows needs full path to .cmd/.bat for Popen)
+# ---------------------------------------------------------------------------
+
+def _resolve_exe(name: str) -> str:
+    """Resolve CLI name to an absolute path (required on Windows for .cmd shims)."""
+    path = shutil.which(name)
+    if not path:
+        raise FileNotFoundError(
+            f"'{name}' not found in PATH. Install it and restart the terminal/server."
+        )
+    return path
+
+
+# ---------------------------------------------------------------------------
 # MCP config
 # ---------------------------------------------------------------------------
 
 def _make_mcp_config(cdp_port: int) -> dict:
     """Build MCP config dict for a specific CDP port."""
+    npx = _resolve_exe("npx")
     return {
         "mcpServers": {
             "playwright": {
-                "command": "npx",
+                "command": npx,
                 "args": [
                     "@playwright/mcp@latest",
                     f"--cdp-endpoint=http://localhost:{cdp_port}",
@@ -76,7 +93,7 @@ def _make_mcp_config(cdp_port: int) -> dict:
                 ],
             },
             "gmail": {
-                "command": "npx",
+                "command": npx,
                 "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"],
             },
         }
@@ -111,7 +128,8 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
                 FROM jobs
                 WHERE (url = ? OR application_url = ? OR application_url LIKE ? OR url LIKE ?)
                   AND tailored_resume_path IS NOT NULL
-                  AND apply_status != 'in_progress'
+                  AND applied_at IS NULL
+                  AND (apply_status IS NULL OR apply_status = 'failed')
                 LIMIT 1
             """, (target_url, target_url, like, like)).fetchone()
         else:
@@ -132,6 +150,7 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
                        fit_score, location, full_description, cover_letter_path
                 FROM jobs
                 WHERE tailored_resume_path IS NOT NULL
+                  AND applied_at IS NULL
                   AND (apply_status IS NULL OR apply_status = 'failed')
                   AND (apply_attempts IS NULL OR apply_attempts < ?)
                   AND fit_score >= ?
@@ -321,9 +340,10 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
     mcp_config_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
 
-    # Build claude command
+    # Build claude command (full path — bare "claude" fails Popen on Windows)
+    claude_exe = _resolve_exe("claude")
     cmd = [
-        "claude",
+        claude_exe,
         "--model", model,
         "-p",
         "--mcp-config", str(mcp_config_path),
@@ -712,20 +732,30 @@ def main(limit: int = 1, target_url: str | None = None,
             kill_all_chrome()
             raise KeyboardInterrupt
 
-    signal.signal(signal.SIGINT, _sigint_handler)
+    # signal.signal only works on the main thread (CLI). Web UI runs apply in a thread.
+    in_main_thread = threading.current_thread() is threading.main_thread()
+    if in_main_thread:
+        signal.signal(signal.SIGINT, _sigint_handler)
 
     try:
-        with Live(render_full(), console=console, refresh_per_second=2) as live:
-            # Daemon thread for display refresh only (no business logic)
-            _dashboard_running = True
+        live_ctx = (
+            Live(render_full(), console=console, refresh_per_second=2)
+            if in_main_thread
+            else nullcontext()
+        )
+        with live_ctx as live:
+            refresh_thread = None
+            _dashboard_running = False
+            if in_main_thread:
+                _dashboard_running = True
 
-            def _refresh():
-                while _dashboard_running:
-                    live.update(render_full())
-                    time.sleep(0.5)
+                def _refresh():
+                    while _dashboard_running:
+                        live.update(render_full())
+                        time.sleep(0.5)
 
-            refresh_thread = threading.Thread(target=_refresh, daemon=True)
-            refresh_thread.start()
+                refresh_thread = threading.Thread(target=_refresh, daemon=True)
+                refresh_thread.start()
 
             if workers == 1:
                 # Single worker — run directly in main thread
@@ -777,8 +807,9 @@ def main(limit: int = 1, target_url: str | None = None,
                 total_failed = sum(r[1] for r in results)
 
             _dashboard_running = False
-            refresh_thread.join(timeout=2)
-            live.update(render_full())
+            if refresh_thread:
+                refresh_thread.join(timeout=2)
+                live.update(render_full())
 
         totals = get_totals()
         console.print(

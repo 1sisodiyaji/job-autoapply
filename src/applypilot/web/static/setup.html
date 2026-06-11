@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Setup — ApplyPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: "class" };
+  </script>
+</head>
+<body class="min-h-full bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
+
+  <div id="app-shell"></div>
+
+  <div id="app-content" class="min-h-screen pt-14 pb-[4.5rem] md:pb-0 md:ml-56 transition-[margin] duration-200 ease-in-out">
+    <main class="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8">
+      <div class="mb-6">
+        <h1 class="text-2xl sm:text-3xl font-bold">Setup</h1>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Profile, resume, search config, and API keys — saved as files in ~/.applypilot/</p>
+      </div>
+
+      <!-- Resume mode banner (always visible) -->
+      <div id="resume-mode-banner" class="mb-6 p-4 rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h2 class="font-semibold text-blue-900 dark:text-blue-100">Use My CV for all jobs</h2>
+            <p class="text-sm text-blue-800/80 dark:text-blue-200/80 mt-1">Skip AI tailoring — same resume for every application (recommended with Ollama).</p>
+          </div>
+          <label class="inline-flex items-center gap-3 cursor-pointer shrink-0">
+            <span id="resume-mode-status" class="text-sm font-medium text-blue-700 dark:text-blue-300">OFF</span>
+            <input type="checkbox" id="toggle-base-resume" class="sr-only peer">
+            <span class="relative w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer dark:bg-gray-600 peer-checked:bg-blue-600 after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex flex-wrap gap-2 mb-6 border-b border-gray-200 dark:border-gray-800 pb-2">
+        <button class="tab px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white" data-tab="profile">Profile</button>
+        <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="resume">Resume</button>
+        <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="searches">Job Search</button>
+        <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="settings">API Keys</button>
+      </div>
+
+      <!-- Profile -->
+      <div class="tab-panel space-y-6" id="panel-profile">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Personal Information</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-personal"></div>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Work &amp; Compensation</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-work"></div>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Skills (comma-separated)</h2>
+          <div class="grid grid-cols-1 gap-4" id="form-skills"></div>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Resume Facts</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-facts"></div>
+        </div>
+        <button id="btn-save-profile" class="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Profile</button>
+      </div>
+
+      <!-- Resume -->
+      <div class="tab-panel hidden space-y-6" id="panel-resume">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-2">Resume File</h2>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Upload .txt (required) or .pdf → ~/.applypilot/resume.txt</p>
+          <input type="file" id="resume-file" accept=".txt,.pdf,.text" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 dark:file:bg-blue-900/30 dark:file:text-blue-300">
+          <button id="btn-upload-resume" class="mt-3 px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-sm font-medium hover:bg-gray-300 dark:hover:bg-gray-600">Upload File</button>
+          <p id="resume-status" class="mt-3 text-xs text-gray-500 dark:text-gray-400"></p>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Edit Resume Text</h2>
+          <textarea id="resume-text" rows="16" placeholder="Paste or edit your plain-text resume..." class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
+          <button id="btn-save-resume" class="mt-3 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Resume Text</button>
+        </div>
+      </div>
+
+      <!-- Searches -->
+      <div class="tab-panel hidden space-y-6" id="panel-searches">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Search Defaults</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-search-defaults"></div>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-2">Job Queries</h2>
+          <p class="text-xs text-gray-500 mb-2">One per line: query | tier</p>
+          <textarea id="search-queries" rows="8" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono" placeholder="Full Stack Developer | 1"></textarea>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-2">Locations</h2>
+          <p class="text-xs text-gray-500 mb-2">One per line: location | remote true/false</p>
+          <textarea id="search-locations" rows="4" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono" placeholder="Remote | true"></textarea>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">JobSpy Filters</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-search-filters"></div>
+          <div class="mt-4">
+            <label class="block text-sm font-medium mb-1">Exclude titles (one per line)</label>
+            <textarea id="search-exclude-titles" rows="4" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
+          </div>
+          <div class="mt-4">
+            <label class="block text-sm font-medium mb-1">Title must contain (optional)</label>
+            <textarea id="search-must-contain" rows="2" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
+          </div>
+          <button id="btn-save-searches" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Search Config</button>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div class="tab-panel hidden space-y-6" id="panel-settings">
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-2">LLM &amp; API Keys</h2>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env</p>
+          <div class="grid grid-cols-1 gap-4" id="form-settings"></div>
+          <button id="btn-save-settings" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Settings</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/layout.js"></script>
+  <script>
+    mountShell("setup");
+    let profileData = {};
+    const inputCls = "w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
+
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.onclick = () => {
+        document.querySelectorAll(".tab").forEach((t) => {
+          t.classList.remove("bg-blue-600", "text-white");
+          t.classList.add("text-gray-600", "dark:text-gray-400", "hover:bg-gray-100", "dark:hover:bg-gray-800");
+        });
+        tab.classList.add("bg-blue-600", "text-white");
+        tab.classList.remove("text-gray-600", "dark:text-gray-400", "hover:bg-gray-100", "dark:hover:bg-gray-800");
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.add("hidden"));
+        document.getElementById("panel-" + tab.dataset.tab).classList.remove("hidden");
+      };
+    });
+
+    function field(id, label, value = "", type = "text") {
+      return `<div><label for="${id}" class="block text-sm font-medium mb-1">${label}</label><input type="${type}" id="${id}" value="${esc(String(value ?? ""))}" class="${inputCls}"></div>`;
+    }
+
+    function checkbox(id, label, checked) {
+      return `<label class="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" id="${id}" ${checked ? "checked" : ""} class="rounded border-gray-300 text-blue-600 focus:ring-blue-500"> ${label}</label>`;
+    }
+
+    function asList(v) {
+      if (Array.isArray(v)) return v;
+      if (typeof v === "string" && v.trim()) return splitComma(v);
+      return [];
+    }
+
+    function updateResumeModeUI(enabled) {
+      const toggle = document.getElementById("toggle-base-resume");
+      const status = document.getElementById("resume-mode-status");
+      const banner = document.getElementById("resume-mode-banner");
+      toggle.checked = enabled;
+      status.textContent = enabled ? "ON" : "OFF";
+      banner.className = enabled
+        ? "mb-6 p-4 rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40"
+        : "mb-6 p-4 rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40";
+      status.className = enabled
+        ? "text-sm font-medium text-emerald-700 dark:text-emerald-300"
+        : "text-sm font-medium text-blue-700 dark:text-blue-300";
+    }
+
+    async function saveBaseResumeToggle(enabled) {
+      const data = await api("/api/settings");
+      const values = { ...data.values, USE_BASE_RESUME: enabled ? "1" : "0" };
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+      updateResumeModeUI(enabled);
+      toast(enabled ? "Use My CV is ON" : "AI tailoring is ON");
+    }
+
+    document.getElementById("toggle-base-resume").onchange = async (e) => {
+      try {
+        await saveBaseResumeToggle(e.target.checked);
+      } catch (err) {
+        toast(err.message, "error");
+        e.target.checked = !e.target.checked;
+      }
+    };
+
+    function buildProfileForm(p) {
+      const per = p.personal || {};
+      document.getElementById("form-personal").innerHTML = [
+        field("p-full_name", "Full Name", per.full_name),
+        field("p-email", "Email", per.email),
+        field("p-phone", "Phone", per.phone),
+        field("p-city", "City", per.city),
+        field("p-province_state", "State/Province", per.province_state),
+        field("p-country", "Country", per.country),
+        field("p-postal_code", "Postal Code", per.postal_code),
+        field("p-linkedin_url", "LinkedIn URL", per.linkedin_url),
+        field("p-github_url", "GitHub URL", per.github_url),
+        field("p-portfolio_url", "Portfolio URL", per.portfolio_url),
+      ].join("");
+      const wa = p.work_authorization || {};
+      const comp = p.compensation || {};
+      const exp = p.experience || {};
+      const avail = p.availability || {};
+      document.getElementById("form-work").innerHTML = [
+        checkbox("p-authorized", "Legally authorized to work", wa.legally_authorized_to_work),
+        checkbox("p-sponsorship", "Requires sponsorship", wa.require_sponsorship),
+        field("p-target_role", "Target Role", exp.target_role),
+        field("p-years", "Years of Experience", exp.years_of_experience_total),
+        field("p-education", "Education Level", exp.education_level),
+        field("p-salary", "Expected Salary", comp.salary_expectation),
+        field("p-currency", "Currency", comp.salary_currency),
+        field("p-salary-min", "Salary Range Min", comp.salary_range_min),
+        field("p-salary-max", "Salary Range Max", comp.salary_range_max),
+        field("p-start", "Earliest Start", avail.earliest_start_date),
+      ].join("");
+      const sk = p.skills_boundary || {};
+      document.getElementById("form-skills").innerHTML = [
+        field("p-langs", "Programming Languages", asList(sk.programming_languages).join(", ")),
+        field("p-frameworks", "Frameworks", asList(sk.frameworks).join(", ")),
+        field("p-tools", "Tools", asList(sk.tools).join(", ")),
+      ].join("");
+      const rf = p.resume_facts || {};
+      document.getElementById("form-facts").innerHTML = [
+        field("p-companies", "Preserved Companies", asList(rf.preserved_companies).join(", ")),
+        field("p-projects", "Preserved Projects", asList(rf.preserved_projects).join(", ")),
+        field("p-school", "School", rf.preserved_school),
+        field("p-metrics", "Real Metrics", asList(rf.real_metrics).join(", ")),
+      ].join("");
+    }
+
+    function collectProfile() {
+      const split = splitComma;
+      return {
+        personal: {
+          full_name: document.getElementById("p-full_name").value,
+          preferred_name: profileData.personal?.preferred_name || "",
+          email: document.getElementById("p-email").value,
+          phone: document.getElementById("p-phone").value,
+          city: document.getElementById("p-city").value,
+          province_state: document.getElementById("p-province_state").value,
+          country: document.getElementById("p-country").value,
+          postal_code: document.getElementById("p-postal_code").value,
+          address: profileData.personal?.address || "",
+          linkedin_url: document.getElementById("p-linkedin_url").value,
+          github_url: document.getElementById("p-github_url").value,
+          portfolio_url: document.getElementById("p-portfolio_url").value,
+          website_url: profileData.personal?.website_url || "",
+          password: (profileData.personal?.password === "***" ? "" : profileData.personal?.password) || "",
+        },
+        work_authorization: {
+          legally_authorized_to_work: document.getElementById("p-authorized").checked,
+          require_sponsorship: document.getElementById("p-sponsorship").checked,
+          work_permit_type: profileData.work_authorization?.work_permit_type || "",
+        },
+        compensation: {
+          salary_expectation: document.getElementById("p-salary").value,
+          salary_currency: document.getElementById("p-currency").value,
+          salary_range_min: document.getElementById("p-salary-min").value,
+          salary_range_max: document.getElementById("p-salary-max").value,
+        },
+        experience: {
+          years_of_experience_total: document.getElementById("p-years").value,
+          education_level: document.getElementById("p-education").value,
+          current_title: profileData.experience?.current_title || "",
+          target_role: document.getElementById("p-target_role").value,
+        },
+        skills_boundary: {
+          programming_languages: split(document.getElementById("p-langs").value),
+          frameworks: split(document.getElementById("p-frameworks").value),
+          tools: split(document.getElementById("p-tools").value),
+        },
+        resume_facts: {
+          preserved_companies: split(document.getElementById("p-companies").value),
+          preserved_projects: split(document.getElementById("p-projects").value),
+          preserved_school: document.getElementById("p-school").value,
+          real_metrics: split(document.getElementById("p-metrics").value),
+        },
+        eeo_voluntary: profileData.eeo_voluntary || {},
+        availability: { earliest_start_date: document.getElementById("p-start").value },
+      };
+    }
+
+    document.getElementById("btn-save-profile").onclick = async () => {
+      try {
+        await api("/api/profile", { method: "POST", body: JSON.stringify({ profile: collectProfile() }) });
+        toast("Profile saved");
+      } catch (e) { toast(e.message, "error"); }
+    };
+
+    async function loadProfile() {
+      const data = await api("/api/profile");
+      profileData = data.profile;
+      buildProfileForm(profileData);
+    }
+
+    async function loadResume() {
+      const r = await api("/api/resume");
+      document.getElementById("resume-status").textContent =
+        `TXT: ${r.resume_txt ? "yes" : "no"} | PDF: ${r.resume_pdf ? "yes" : "no"} | ${r.txt_path}`;
+      if (r.resume_txt) {
+        const full = await api("/api/resume/content");
+        document.getElementById("resume-text").value = full.content;
+      }
+    }
+
+    document.getElementById("btn-upload-resume").onclick = async () => {
+      const file = document.getElementById("resume-file").files[0];
+      if (!file) { toast("Select a file first", "error"); return; }
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const res = await fetch("/api/resume/upload", { method: "POST", body: fd });
+        if (!res.ok) throw new Error((await res.json()).detail);
+        toast("Resume uploaded");
+        if (file.name.endsWith(".txt")) document.getElementById("resume-text").value = await file.text();
+        loadResume();
+      } catch (e) { toast(e.message, "error"); }
+    };
+
+    document.getElementById("btn-save-resume").onclick = async () => {
+      try {
+        await api("/api/resume/text", { method: "POST", body: JSON.stringify({ content: document.getElementById("resume-text").value }) });
+        toast("Resume saved");
+        loadResume();
+      } catch (e) { toast(e.message, "error"); }
+    };
+
+    function searchesToForm(s) {
+      const d = s.defaults || {};
+      const f = s.filters || {};
+      document.getElementById("form-search-defaults").innerHTML = [
+        field("sd-location", "Default Location", d.location),
+        field("sd-distance", "Distance (miles)", d.distance),
+        field("sd-hours", "Hours Old", d.hours_old),
+        field("sd-results", "Results Per Site", d.results_per_site),
+      ].join("");
+      document.getElementById("form-search-filters").innerHTML = [
+        field("sf-boards", "Boards (comma-separated)", (s.boards || s.sites || ["indeed", "linkedin"]).join(", ")),
+        field("sf-country", "Country (Indeed)", s.country || d.country_indeed || "usa"),
+        field("sf-job-type", "Job Type", d.job_type || "fulltime"),
+        checkbox("sf-easy-apply", "LinkedIn Easy Apply only", !!d.easy_apply),
+        field("sf-experience", "Your Experience (years)", f.experience_years ?? ""),
+        checkbox("sf-skip-senior", "Skip Senior/Lead titles if < 5 yrs", f.skip_senior_titles !== false),
+      ].join("");
+      document.getElementById("search-queries").value = (s.queries || []).map((q) => `${q.query} | ${q.tier}`).join("\n");
+      document.getElementById("search-locations").value = (s.locations || []).map((l) => `${l.location} | ${l.remote}`).join("\n");
+      document.getElementById("search-exclude-titles").value = (f.exclude_titles || s.exclude_titles || []).join("\n");
+      document.getElementById("search-must-contain").value = (f.title_must_contain || []).join("\n");
+    }
+
+    function formToSearches() {
+      const parseLines = (text, fn) => text.split("\n").map(fn).filter(Boolean);
+      const expRaw = document.getElementById("sf-experience").value.trim();
+      return {
+        defaults: {
+          location: document.getElementById("sd-location").value,
+          distance: parseInt(document.getElementById("sd-distance").value, 10) || 0,
+          hours_old: parseInt(document.getElementById("sd-hours").value, 10) || 72,
+          results_per_site: parseInt(document.getElementById("sd-results").value, 10) || 50,
+          job_type: document.getElementById("sf-job-type").value || "fulltime",
+          easy_apply: document.getElementById("sf-easy-apply").checked,
+          country_indeed: document.getElementById("sf-country").value || "usa",
+        },
+        country: document.getElementById("sf-country").value || "usa",
+        boards: splitComma(document.getElementById("sf-boards").value),
+        filters: {
+          experience_years: expRaw ? parseInt(expRaw, 10) : null,
+          skip_senior_titles: document.getElementById("sf-skip-senior").checked,
+          exclude_titles: document.getElementById("search-exclude-titles").value.split("\n").map((x) => x.trim()).filter(Boolean),
+          title_must_contain: document.getElementById("search-must-contain").value.split("\n").map((x) => x.trim()).filter(Boolean),
+        },
+        queries: parseLines(document.getElementById("search-queries").value, (line) => {
+          const [q, t] = line.split("|").map((x) => x.trim());
+          return q ? { query: q, tier: parseInt(t, 10) || 1 } : null;
+        }),
+        locations: parseLines(document.getElementById("search-locations").value, (line) => {
+          const [loc, rem] = line.split("|").map((x) => x.trim());
+          return loc ? { location: loc, remote: rem === "true" } : null;
+        }),
+      };
+    }
+
+    document.getElementById("btn-save-searches").onclick = async () => {
+      try {
+        await api("/api/searches", { method: "POST", body: JSON.stringify({ searches: formToSearches() }) });
+        toast("Search config saved");
+      } catch (e) { toast(e.message, "error"); }
+    };
+
+    async function loadSearches() {
+      searchesToForm((await api("/api/searches")).searches);
+    }
+
+    const SETTING_KEYS = [
+      ["LLM_PROVIDER", "LLM Provider (ollama | gemini | openai)"],
+      ["LLM_URL", "Ollama URL"],
+      ["LLM_MODEL", "Model name"],
+      ["GEMINI_API_KEY", "Gemini API Key"],
+      ["OPENAI_API_KEY", "OpenAI API Key"],
+      ["CAPSOLVER_API_KEY", "CapSolver API Key"],
+    ];
+
+    async function loadSettings() {
+      const data = await api("/api/settings");
+      updateResumeModeUI(isBaseResumeEnabled(data.values.USE_BASE_RESUME));
+      document.getElementById("form-settings").innerHTML = SETTING_KEYS.map(([key, label]) =>
+        field(`env-${key}`, label, data.values[key] || "")
+      ).join("");
+    }
+
+    document.getElementById("btn-save-settings").onclick = async () => {
+      const values = { USE_BASE_RESUME: document.getElementById("toggle-base-resume").checked ? "1" : "0" };
+      SETTING_KEYS.forEach(([key]) => { values[key] = document.getElementById(`env-${key}`).value; });
+      try {
+        await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+        toast("Settings saved");
+        loadSettings();
+      } catch (e) { toast(e.message, "error"); }
+    };
+
+    loadProfile();
+    loadResume();
+    loadSearches();
+    loadSettings();
+  </script>
+</body>
+</html>

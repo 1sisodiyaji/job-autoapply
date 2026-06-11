@@ -320,10 +320,40 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
         "SELECT COUNT(*) FROM jobs "
         "WHERE tailored_resume_path IS NOT NULL "
         "AND applied_at IS NULL "
-        "AND application_url IS NOT NULL"
+        "AND application_url IS NOT NULL "
+        "AND (apply_status IS NULL OR apply_status = 'failed')"
     ).fetchone()[0]
 
     return stats
+
+
+def is_job_applied(url: str, conn: sqlite3.Connection | None = None) -> bool:
+    """Return True if the job has already been applied (manual or auto)."""
+    if conn is None:
+        conn = get_connection()
+    row = conn.execute(
+        "SELECT applied_at, apply_status FROM jobs WHERE url = ?",
+        (url,),
+    ).fetchone()
+    if not row:
+        return False
+    return row["applied_at"] is not None or row["apply_status"] == "applied"
+
+
+def count_auto_apply_queue(min_score: int = 7, conn: sqlite3.Connection | None = None) -> int:
+    """Count jobs eligible for auto-apply (matches launcher queue rules)."""
+    if conn is None:
+        conn = get_connection()
+    return conn.execute(
+        "SELECT COUNT(*) FROM jobs "
+        "WHERE tailored_resume_path IS NOT NULL "
+        "AND applied_at IS NULL "
+        "AND (apply_status IS NULL OR apply_status = 'failed') "
+        "AND (apply_attempts IS NULL OR apply_attempts < 3) "
+        "AND fit_score >= ? "
+        "AND application_url IS NOT NULL",
+        (min_score,),
+    ).fetchone()[0]
 
 
 def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
@@ -393,7 +423,8 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
         "tailored": "tailored_resume_path IS NOT NULL",
         "pending_apply": (
             "tailored_resume_path IS NOT NULL AND applied_at IS NULL "
-            "AND application_url IS NOT NULL"
+            "AND application_url IS NOT NULL "
+            "AND (apply_status IS NULL OR apply_status = 'failed')"
         ),
         "applied": "applied_at IS NOT NULL",
     }

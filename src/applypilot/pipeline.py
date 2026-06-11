@@ -122,8 +122,13 @@ def _run_score() -> dict:
 
 
 def _run_tailor(min_score: int = 7, validation_mode: str = "normal") -> dict:
-    """Stage: Resume tailoring — generate tailored resumes for high-fit jobs."""
+    """Stage: Resume tailoring — or assign base CV when USE_BASE_RESUME is set."""
     try:
+        from applypilot.scoring.base_resume import assign_base_resume, use_base_resume
+
+        if use_base_resume():
+            result = assign_base_resume(min_score=min_score)
+            return {"status": "ok", "assigned": result.get("assigned", 0)}
         from applypilot.scoring.tailor import run_tailoring
         run_tailoring(min_score=min_score, validation_mode=validation_mode)
         return {"status": "ok"}

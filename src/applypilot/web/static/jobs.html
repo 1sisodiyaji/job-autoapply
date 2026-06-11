@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Jobs — ApplyPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: "class" };</script>
+</head>
+<body class="min-h-full bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
+
+  <div id="app-shell"></div>
+
+  <div id="app-content" class="min-h-screen pt-14 pb-[4.5rem] md:pb-0 md:ml-56 transition-[margin] duration-200 ease-in-out">
+    <main class="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+      <div class="mb-6">
+        <h1 class="text-2xl sm:text-3xl font-bold">Jobs</h1>
+        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">All jobs are saved. Use <strong>Apply Now</strong> manually or <strong>Auto Apply</strong> when a resume is assigned.</p>
+      </div>
+
+      <div class="flex flex-wrap items-end gap-3 mb-4">
+        <div><label class="text-xs text-gray-500 block mb-1">Stage</label>
+          <select id="filter-stage" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm">
+            <option value="discovered" selected>All Fetched</option>
+            <option value="scored">Scored</option>
+            <option value="pending_apply">Ready to Auto-Apply</option>
+            <option value="tailored">Tailored</option>
+            <option value="pending_tailor">Pending Tailor</option>
+            <option value="enriched">Enriched</option>
+            <option value="applied">Applied</option>
+          </select>
+        </div>
+        <div><label class="text-xs text-gray-500 block mb-1">Min Score</label>
+          <select id="filter-min-score" class="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm">
+            <option value="">Any</option><option value="7">7+</option><option value="8">8+</option><option value="9">9+</option>
+          </select>
+        </div>
+        <button id="btn-refresh" type="button" title="Refresh jobs and apply status"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-sm font-medium">
+          <span id="refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
+        </button>
+        <button id="btn-apply-all" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">Apply All Ready</button>
+        <span id="job-count" class="text-sm text-gray-500 self-center"></span>
+      </div>
+      <p id="apply-status" class="text-sm text-gray-500 mb-4"></p>
+
+      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50 dark:bg-gray-800/50 text-left text-xs uppercase text-gray-500">
+              <tr>
+                <th class="px-3 py-2">Score</th>
+                <th class="px-3 py-2">Title</th>
+                <th class="px-3 py-2 hidden sm:table-cell">Site</th>
+                <th class="px-3 py-2 hidden md:table-cell">Location</th>
+                <th class="px-3 py-2">Status</th>
+                <th class="px-3 py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="jobs-body" class="divide-y divide-gray-100 dark:divide-gray-800">
+              <tr><td colspan="6" class="px-4 py-8 text-center text-gray-500">Loading...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/layout.js"></script>
+  <script>
+    mountShell("jobs");
+    document.getElementById("refresh-icon").innerHTML = icon("refresh", "w-4 h-4");
+    const btn = "px-2 py-1 rounded text-xs font-medium whitespace-nowrap";
+
+    async function loadJobs() {
+      const stage = document.getElementById("filter-stage").value;
+      const minScore = document.getElementById("filter-min-score").value;
+      let url = `/api/jobs?stage=${stage}&limit=200`;
+      if (minScore) url += `&min_score=${minScore}`;
+      const data = await api(url);
+      document.getElementById("job-count").textContent = `${data.count} jobs`;
+      const tbody = document.getElementById("jobs-body");
+      if (!data.jobs.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-gray-500">No jobs found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.jobs.map((j) => {
+        const status = j.apply_status || (j.applied_at ? "applied" : "fetched");
+        const isApplied = status === "applied" || j.applied_at || j.apply_status === "applied";
+        const canAutoApply = j.tailored_resume_path && !isApplied && (j.apply_status == null || j.apply_status === "failed");
+        const jobUrl = esc(j.url);
+        const appUrl = esc(j.application_url || j.url);
+        const statusCls = status === "applied" ? "text-emerald-600" : status === "failed" ? "text-red-600" : "text-gray-500";
+        return `<tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+          <td class="px-3 py-2"><span class="px-2 py-0.5 rounded text-xs font-medium ${scoreClass(j.fit_score)}">${j.fit_score ?? "—"}</span></td>
+          <td class="px-3 py-2 max-w-[180px] truncate">${esc(j.title || "Untitled")}</td>
+          <td class="px-3 py-2 hidden sm:table-cell">${esc(j.site || "—")}</td>
+          <td class="px-3 py-2 hidden md:table-cell truncate max-w-[100px]">${esc(j.location || "—")}</td>
+          <td class="px-3 py-2 text-xs ${statusCls}">${esc(status)}</td>
+          <td class="px-3 py-2"><div class="flex flex-wrap gap-1">
+            ${!isApplied ? `<a href="${appUrl}" target="_blank" class="${btn} bg-blue-600 text-white" onclick="manualApplyNote()">Apply</a>` : ""}
+            ${canAutoApply ? `<button class="${btn} bg-emerald-600 text-white btn-apply" data-url="${jobUrl}">Auto</button>` : ""}
+            ${!isApplied ? `<button class="${btn} inline-flex items-center justify-center bg-gray-200 dark:bg-gray-700 btn-mark" data-url="${jobUrl}" data-action="applied" title="Mark applied" aria-label="Mark applied">${icon("check", "w-4 h-4")}</button>` : ""}
+            <button class="${btn} inline-flex items-center justify-center bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300 btn-mark" data-url="${jobUrl}" data-action="failed" title="Mark failed" aria-label="Mark failed">${icon("close", "w-4 h-4")}</button>
+          </div></td>
+        </tr>`;
+      }).join("");
+      document.querySelectorAll(".btn-apply").forEach((b) => b.onclick = () => autoApplyToJob(b.dataset.url));
+      document.querySelectorAll(".btn-mark").forEach((b) => b.onclick = () => markJob(b.dataset.url, b.dataset.action));
+    }
+
+    function manualApplyNote() { toast("Apply manually, then mark as applied"); }
+
+    async function autoApplyToJob(url) {
+      if (!confirm("Start auto-apply? Needs Chrome + Claude Code.")) return;
+      try {
+        await api("/api/apply", { method: "POST", body: JSON.stringify({ url, dry_run: false, model: "haiku" }) });
+        toast("Apply started");
+        await refreshAll();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function applyAllReady() {
+      const minScore = parseInt(document.getElementById("filter-min-score").value || "7", 10);
+      const q = await api(`/api/apply/queue?min_score=${minScore}`);
+      if (!q.count) { toast("No jobs ready", "error"); return; }
+      if (!confirm(`Apply to ${q.count} job(s)?`)) return;
+      try {
+        await api("/api/apply/all", { method: "POST", body: JSON.stringify({ min_score: minScore, dry_run: false, model: "haiku", workers: 1 }) });
+        toast("Apply All started");
+        await refreshAll();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function refreshAll() {
+      const btn = document.getElementById("btn-refresh");
+      const icon = document.getElementById("refresh-icon");
+      btn.disabled = true;
+      icon.querySelector("svg")?.classList.add("animate-spin");
+      try {
+        await loadJobs();
+        await loadApplyStatus();
+      } finally {
+        btn.disabled = false;
+        icon.querySelector("svg")?.classList.remove("animate-spin");
+      }
+    }
+
+    async function markJob(url, action) {
+      const endpoint = action === "applied"
+        ? `/api/jobs/mark-applied?url=${encodeURIComponent(url)}`
+        : `/api/jobs/mark-failed?url=${encodeURIComponent(url)}&reason=manual`;
+      try {
+        await api(endpoint, { method: "POST" });
+        toast(`Marked ${action}`); loadJobs();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function loadApplyStatus() {
+      const st = await api("/api/apply/status");
+      const el = document.getElementById("apply-status");
+      const btnAll = document.getElementById("btn-apply-all");
+      if (st.running) {
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()}${st.mode === "all" ? `Applying ${st.total}...` : "Applying..."}</span>`;
+        btnAll.disabled = true;
+      } else {
+        btnAll.disabled = false;
+        if (st.error) { el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`; loadJobs(); }
+        else if (st.success) { el.textContent = "Done."; loadJobs(); }
+        else el.textContent = "";
+      }
+    }
+
+    document.getElementById("btn-refresh").onclick = refreshAll;
+    document.getElementById("btn-apply-all").onclick = applyAllReady;
+    document.getElementById("filter-stage").onchange = loadJobs;
+    document.getElementById("filter-min-score").onchange = loadJobs;
+    refreshAll();
+  </script>
+</body>
+</html>
