@@ -6,7 +6,7 @@ function toast(message, type = "success") {
       ? "bg-red-600 text-white"
       : "bg-emerald-600 text-white";
   const el = document.createElement("div");
-  el.className = `fixed bottom-20 md:bottom-4 right-4 z-[100] px-4 py-3 rounded-lg shadow-lg text-sm font-medium ${colors}`;
+  el.className = `fixed bottom-4 right-4 z-[100] px-4 py-3 rounded-lg shadow-lg text-sm font-medium ${colors}`;
   el.textContent = message;
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 3500);
@@ -54,8 +54,122 @@ function isBaseResumeEnabled(value) {
   return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
 }
 
+function initPageIcon(iconName, variant = "total") {
+  const el = document.getElementById("page-icon");
+  if (!el) return;
+  el.className = `ap-page-hero-icon ap-stat-icon--${variant}`;
+  el.innerHTML = icon(iconName, "w-6 h-6");
+}
+
 function spinnerHtml(className = "w-4 h-4 animate-spin shrink-0 inline-block") {
   return iconSpinner(className);
+}
+
+/** Resolve Claude/Ollama model for auto-apply from settings */
+async function getApplyModel() {
+  try {
+    const s = await api("/api/settings");
+    const v = s.values || {};
+    if (v.USE_CLAUDE_OLLAMA === "1") {
+      return v.CLAUDE_OLLAMA_MODEL || v.LLM_MODEL || "qwen3-coder:480b-cloud";
+    }
+    return v.CLAUDE_APPLY_MODEL || "haiku";
+  } catch (_) {
+    return "haiku";
+  }
+}
+
+/** Global auto-apply trigger — used by navbar "Start Now" button */
+async function triggerAutoApply(minScore = 7) {
+  const q = await api(`/api/apply/queue?min_score=${minScore}`);
+  if (!q.count) {
+    toast("No jobs ready for auto-apply", "error");
+    return;
+  }
+  if (!confirm(`Apply to ${q.count} job(s) now?`)) return;
+
+  const model = await getApplyModel();
+  await api("/api/apply/all", {
+    method: "POST",
+    body: JSON.stringify({
+      min_score: minScore,
+      dry_run: false,
+      model,
+      workers: 1,
+    }),
+  });
+  toast(`Auto-apply started (${q.count} jobs)`);
+  window.dispatchEvent(new CustomEvent("ap:apply-started"));
+}
+
+const LOG_HEIGHT_KEY = "ap-log-height";
+const LOG_MIN_PX = 128;
+const LOG_MAX_VH = 0.6;
+
+function initLogResize(viewerId = "log-viewer", handleId = "log-resize-handle") {
+  const viewer = document.getElementById(viewerId);
+  const handle = document.getElementById(handleId);
+  if (!viewer || !handle) return;
+
+  const saved = localStorage.getItem(LOG_HEIGHT_KEY);
+  if (saved) {
+    const maxH = window.innerHeight * LOG_MAX_VH;
+    viewer.style.height = `${Math.min(parseInt(saved, 10) || LOG_MIN_PX, maxH)}px`;
+  }
+
+  function clampHeight(px) {
+    const maxH = window.innerHeight * LOG_MAX_VH;
+    return Math.max(LOG_MIN_PX, Math.min(maxH, px));
+  }
+
+  function startDrag(clientY) {
+    const startY = clientY;
+    const startH = viewer.offsetHeight;
+    handle.classList.add("is-dragging");
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+
+    function onMove(y) {
+      viewer.style.height = `${clampHeight(startH + (y - startY))}px`;
+    }
+
+    function onMouseMove(e) { onMove(e.clientY); }
+    function onTouchMove(e) {
+      if (e.touches[0]) onMove(e.touches[0].clientY);
+    }
+    function endDrag() {
+      handle.classList.remove("is-dragging");
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      localStorage.setItem(LOG_HEIGHT_KEY, String(viewer.offsetHeight));
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", endDrag);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", endDrag);
+    }
+
+    document.addEventListener("mousemove", onMouseMove);
+    document.addEventListener("mouseup", endDrag);
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("touchend", endDrag);
+  }
+
+  handle.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    startDrag(e.clientY);
+  });
+  handle.addEventListener("touchstart", (e) => {
+    if (e.touches[0]) {
+      e.preventDefault();
+      startDrag(e.touches[0].clientY);
+    }
+  }, { passive: false });
+
+  window.addEventListener("resize", () => {
+    if (viewer.style.height) {
+      viewer.style.height = `${clampHeight(viewer.offsetHeight)}px`;
+    }
+  });
 }
 
 /* Theme */

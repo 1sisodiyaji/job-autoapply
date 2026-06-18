@@ -260,6 +260,126 @@ def apply(
     )
 
 
+@app.command("fill-lever")
+def fill_lever(
+    url: Optional[str] = typer.Option(None, "--url", help="Lever application URL or job URL from DB."),
+    limit: int = typer.Option(1, "--limit", "-l", help="Max Lever jobs to fill (batch from DB)."),
+    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for batch mode."),
+    submit: bool = typer.Option(False, "--submit", help="Click Submit after filling (default: pause for review)."),
+    headless: bool = typer.Option(False, "--headless", help="Run browser headless (no review pause)."),
+    mark_applied: bool = typer.Option(
+        False, "--mark-applied", help="Mark job applied in DB after successful --submit.",
+    ),
+) -> None:
+    """Fill Lever application forms with Playwright (no AI, no token cost)."""
+    _bootstrap()
+
+    from applypilot.apply.lever.fill import (
+        fetch_lever_jobs,
+        fill_lever_job,
+        is_lever_url,
+        normalize_lever_url,
+        resolve_resume_pdf,
+        run_fill_lever_batch,
+    )
+    from applypilot.config import load_profile
+    from applypilot.apply.launcher import mark_job
+
+    if url:
+        jobs = fetch_lever_jobs(url=url)
+        if not jobs:
+            lever_url = normalize_lever_url(url)
+            if not is_lever_url(lever_url):
+                console.print("[red]Not a jobs.lever.co URL and no matching job in DB.[/red]")
+                raise typer.Exit(code=1)
+            jobs = [{
+                "url": url,
+                "title": "Lever posting",
+                "application_url": lever_url,
+                "tailored_resume_path": None,
+            }]
+    else:
+        jobs = fetch_lever_jobs(min_score=min_score, limit=limit)
+        if not jobs:
+            console.print(
+                "[yellow]No Lever jobs in DB ready to fill.[/yellow]\n"
+                "Need jobs with jobs.lever.co URL, tailored resume, score >= min-score."
+            )
+            raise typer.Exit(code=1)
+
+    console.print("\n[bold blue]Lever Form Fill[/bold blue] (Playwright, no AI)")
+    console.print(f"  Jobs:     {len(jobs)}")
+    console.print(f"  Submit:   {submit}")
+    console.print(f"  Headless: {headless}")
+    if headless and not submit:
+        console.print(
+            "  [yellow]Tip:[/yellow] Omit --headless to open a visible browser and review the form."
+        )
+    console.print()
+
+    if len(jobs) == 1 and not submit:
+        job = jobs[0]
+        apply_url = normalize_lever_url(job.get("application_url") or job.get("url"))
+        try:
+            resume = resolve_resume_pdf(job.get("tailored_resume_path"))
+        except FileNotFoundError as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(code=1)
+
+        result = fill_lever_job(
+            apply_url,
+            profile=load_profile(),
+            resume_path=resume,
+            submit=submit,
+            headless=headless,
+        )
+        if result.ok:
+            console.print(f"[green]Filled:[/green] {', '.join(result.filled_fields)}")
+            if result.unanswered_questions:
+                console.print("[yellow]Answer manually:[/yellow]")
+                for q in result.unanswered_questions:
+                    console.print(f"  • {q}")
+            if mark_applied and job.get("url"):
+                mark_job(job["url"], "applied")
+                console.print("[green]Marked applied in DB.[/green]")
+        else:
+            console.print(f"[red]Failed:[/red] {result.error}")
+            raise typer.Exit(code=1)
+        return
+
+    results = run_fill_lever_batch(
+        jobs,
+        submit=submit,
+        headless=headless,
+        mark_applied=mark_applied,
+    )
+    ok = sum(1 for r in results if r.ok)
+    console.print(f"\n[bold]Done:[/bold] {ok}/{len(results)} filled")
+    for r in results:
+        status = "[green]ok[/green]" if r.ok else f"[red]{r.error}[/red]"
+        console.print(f"  {r.title or r.apply_url}: {status}")
+    if ok < len(results):
+        raise typer.Exit(code=1)
+
+
+@app.command("clear-jobs")
+def clear_jobs(
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt."),
+) -> None:
+    """Delete all jobs from the database."""
+    _bootstrap()
+    from applypilot.database import clear_all_jobs, get_stats
+
+    total = get_stats()["total"]
+    if total == 0:
+        console.print("[yellow]Database is already empty.[/yellow]")
+        return
+    if not yes and not typer.confirm(f"Delete all {total} job(s) from the database?"):
+        raise typer.Abort()
+    removed = clear_all_jobs()
+    console.print(f"[green]Removed {removed} job(s).[/green]")
+
+
 @app.command()
 def status() -> None:
     """Show pipeline statistics from the database."""
@@ -386,6 +506,7 @@ def doctor() -> None:
     from applypilot.config import (
         load_env, PROFILE_PATH, RESUME_PATH, RESUME_PDF_PATH,
         SEARCH_CONFIG_PATH, ENV_PATH, get_chrome_path,
+        use_claude_ollama, claude_apply_model,
     )
 
     load_env()
@@ -446,10 +567,15 @@ def doctor() -> None:
     # Claude Code CLI
     claude_bin = shutil.which("claude")
     if claude_bin:
-        results.append(("Claude Code CLI", ok_mark, claude_bin))
+        note = claude_bin
+        if use_claude_ollama():
+            note = f"{claude_bin} via Ollama ({claude_apply_model()}, no subscription)"
+        results.append(("Claude Code CLI", ok_mark, note))
     else:
-        results.append(("Claude Code CLI", fail_mark,
-                        "Install from https://claude.ai/code (needed for auto-apply)"))
+        msg = "Install from https://claude.ai/code (needed for auto-apply)"
+        if use_claude_ollama():
+            msg += " — then set USE_CLAUDE_OLLAMA=1 in ~/.applypilot/.env"
+        results.append(("Claude Code CLI", fail_mark, msg))
 
     # Chrome
     try:

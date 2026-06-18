@@ -85,6 +85,60 @@ def get_chrome_user_data() -> Path:
         return Path.home() / ".config" / "google-chrome"
 
 
+def playwright_launch_kwargs(**overrides) -> dict:
+    """Kwargs for ``playwright.chromium.launch``.
+
+    Uses installed Google Chrome when available so Playwright works on platforms
+    without bundled Chromium builds (e.g. Ubuntu 26.04).
+    """
+    opts = dict(overrides)
+    if "channel" not in opts and "executable_path" not in opts:
+        try:
+            get_chrome_path()
+            opts["channel"] = "chrome"
+        except FileNotFoundError:
+            pass
+    return opts
+
+
+def use_claude_ollama() -> bool:
+    """Route Claude Code CLI through local Ollama (no Anthropic subscription)."""
+    flag = os.environ.get("USE_CLAUDE_OLLAMA", "").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def claude_apply_model() -> str:
+    """Model name passed to Claude Code for auto-apply."""
+    return (
+        os.environ.get("CLAUDE_OLLAMA_MODEL", "").strip()
+        or os.environ.get("LLM_MODEL", "").strip()
+        or "qwen3-coder:480b-cloud"
+    )
+
+
+def claude_ollama_env() -> dict[str, str]:
+    """Environment overrides so Claude Code uses Ollama's Anthropic API."""
+    model = claude_apply_model()
+    base = os.environ.get("CLAUDE_OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
+    return {
+        "ANTHROPIC_BASE_URL": base,
+        "ANTHROPIC_AUTH_TOKEN": "ollama",
+        "ANTHROPIC_API_KEY": "",
+        "ANTHROPIC_MODEL": model,
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
+        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
+    }
+
+
+def resolve_apply_model(model: str) -> str:
+    """Return the Claude Code model flag for auto-apply."""
+    if use_claude_ollama():
+        return claude_apply_model()
+    return model or os.environ.get("CLAUDE_APPLY_MODEL", "haiku")
+
+
 def ensure_dirs():
     """Create all required directories."""
     for d in [APP_DIR, TAILORED_DIR, COVER_LETTER_DIR, LOG_DIR, CHROME_WORKER_DIR, APPLY_WORKER_DIR]:
@@ -180,6 +234,47 @@ def load_env():
     load_dotenv()
 
 
+def auto_apply_enabled() -> bool:
+    """When false, hide/disable AI browser auto-apply (score + tailor only)."""
+    flag = os.environ.get("AUTO_APPLY_ENABLED", "0").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def schedule_enabled() -> bool:
+    flag = os.environ.get("SCHEDULE_ENABLED", "1").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def schedule_interval_hours() -> float:
+    raw = os.environ.get("SCHEDULE_INTERVAL_HOURS", "5").strip()
+    try:
+        return max(0.5, float(raw))
+    except ValueError:
+        return 5.0
+
+
+def schedule_clear_before_run() -> bool:
+    flag = os.environ.get("SCHEDULE_CLEAR_BEFORE_RUN", "1").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def scheduled_pipeline_stages() -> list[str]:
+    """Pipeline stages for scheduled runs (no auto-apply)."""
+    raw = os.environ.get(
+        "SCHEDULE_PIPELINE_STAGES",
+        "discover,enrich,score,tailor,pdf",
+    ).strip()
+    return [s.strip() for s in raw.split(",") if s.strip()]
+
+
+def schedule_min_score() -> int:
+    raw = os.environ.get("SCHEDULE_MIN_SCORE", "7").strip()
+    try:
+        return max(1, min(10, int(raw)))
+    except ValueError:
+        return 7
+
+
 # ---------------------------------------------------------------------------
 # Tier system — feature gating by installed dependencies
 # ---------------------------------------------------------------------------
@@ -243,6 +338,8 @@ def check_tier(required: int, feature: str) -> None:
     if required >= 3:
         if not shutil.which("claude"):
             missing.append("Claude Code CLI — install from [bold]https://claude.ai/code[/bold]")
+        elif use_claude_ollama():
+            pass  # Ollama routing — no Anthropic login required
         try:
             get_chrome_path()
         except FileNotFoundError:

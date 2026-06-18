@@ -161,8 +161,10 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
             except Exception:
                 pass
 
+    from applypilot.config import playwright_launch_kwargs
+
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless)
+        browser = p.chromium.launch(**playwright_launch_kwargs(headless=headless))
         page = browser.new_page(user_agent=UA)
         page.on("response", on_response)
 

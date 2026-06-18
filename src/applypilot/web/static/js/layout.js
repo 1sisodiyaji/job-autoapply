@@ -1,146 +1,125 @@
-/** Shared app shell — collapsible sidebar + mobile bottom nav */
+/** Shared app shell — top navbar + mobile hamburger menu */
 
-const SIDEBAR_KEY = "ap-sidebar-open";
+const NAV_ITEMS = [
+  { id: "dashboard", href: "/", label: "Dashboard", icon: "dashboard" },
+  { id: "jobs", href: "/jobs", label: "Jobs", icon: "jobs" },
+  { id: "jobspy", href: "/jobspy", label: "JobSpy", icon: "radar" },
+  { id: "setup", href: "/setup", label: "Setup", icon: "setup" },
+];
+
+function navLinkHtml(item, activePage, variant) {
+  const active = activePage === item.id;
+  if (variant === "mobile") {
+    return `
+    <a href="${item.href}" data-nav-mobile
+       class="ap-mobile-nav-link ${active ? "active" : ""}">
+      ${icon(item.icon, "w-5 h-5 shrink-0")}
+      ${item.label}
+    </a>`;
+  }
+  return `
+    <a href="${item.href}" data-nav-desktop
+       class="ap-topnav-link ${active ? "active" : ""}">
+      ${icon(item.icon, "w-4 h-4 shrink-0")}
+      ${item.label}
+    </a>`;
+}
 
 function appShell(activePage) {
-  const pages = [
-    { id: "dashboard", href: "/", label: "Dashboard", icon: "dashboard" },
-    { id: "setup", href: "/setup", label: "Setup", icon: "setup" },
-    { id: "jobs", href: "/jobs", label: "Jobs", icon: "jobs" },
-  ];
-
-  const sideLinks = pages
-    .map((p) => {
-      const active = activePage === p.id;
-      return `
-    <a data-nav data-nav-side href="${p.href}"
-       class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors
-              ${active
-                ? "bg-blue-600 text-white hover:bg-blue-700"
-                : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"}">
-      ${icon(p.icon)}
-      <span class="sidebar-label truncate">${p.label}</span>
-    </a>`;
-    })
-    .join("");
-
-  const bottomLinks = pages
-    .map((p) => {
-      const active = activePage === p.id;
-      return `
-    <a data-nav data-nav-bottom href="${p.href}"
-       class="flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors
-              ${active ? "text-blue-600 dark:text-blue-400" : "text-gray-500 dark:text-gray-400"}">
-      ${icon(p.icon, "w-6 h-6")}
-      ${p.label}
-    </a>`;
-    })
-    .join("");
+  const desktopLinks = NAV_ITEMS.map((item) => navLinkHtml(item, activePage, "desktop")).join("");
+  const mobileLinks = NAV_ITEMS.map((item) => navLinkHtml(item, activePage, "mobile")).join("");
 
   return `
-  <div id="sidebar-backdrop" class="fixed inset-0 z-40 bg-black/40 hidden md:hidden" aria-hidden="true"></div>
+  <div id="mobile-menu-backdrop" class="ap-mobile-backdrop hidden" aria-hidden="true"></div>
 
-  <aside id="app-sidebar"
-    class="fixed top-0 left-0 z-50 flex h-full w-56 flex-col border-r border-gray-200 bg-white shadow-lg transition-transform duration-200 ease-in-out dark:border-gray-800 dark:bg-gray-900 -translate-x-full md:translate-x-0">
-    <div class="flex h-14 shrink-0 items-center justify-between border-b border-gray-200 px-4 dark:border-gray-800">
-      <div class="font-bold text-lg sidebar-label">
-        Apply<span class="text-blue-600 dark:text-blue-400">Pilot</span>
+  <header id="app-navbar" class="ap-navbar">
+    <div class="ap-navbar-inner max-w-6xl mx-auto">
+      <div class="ap-navbar-left">
+        <button type="button" id="mobile-menu-open" class="ap-icon-btn md:hidden" aria-label="Open menu">
+          ${icon("menu", "w-6 h-6")}
+        </button>
+        <a href="/" class="ap-navbar-brand">
+          <span class="ap-brand-mark">AP</span>
+          <span class="ap-brand-text hidden sm:inline">Apply<span class="ap-brand-accent">Pilot</span></span>
+        </a>
+        <nav class="ap-topnav hidden md:flex" aria-label="Main">
+          ${desktopLinks}
+        </nav>
       </div>
-      <button type="button" id="sidebar-close" class="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800" aria-label="Close sidebar">
-        ${icon("close", "w-5 h-5")}
-      </button>
-    </div>
-    <nav class="flex-1 space-y-1 overflow-y-auto p-3">${sideLinks}</nav>
-    <div class="shrink-0 border-t border-gray-200 p-3 dark:border-gray-800">
-      <button type="button" data-theme-toggle
-        class="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700">
-        <span data-theme-icon>${icon("moon", "w-5 h-5")}</span>
-        <span class="sidebar-label">Theme</span>
-      </button>
-    </div>
-  </aside>
 
-  <button type="button" id="sidebar-open-desktop"
-    class="fixed top-4 left-4 z-30 hidden rounded-lg border border-gray-200 bg-white p-2.5 text-gray-600 shadow-md hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 md:inline-flex"
-    aria-label="Open sidebar">
-    ${icon("panelLeft", "w-5 h-5")}
-  </button>
+      <div class="ap-navbar-actions">
+              <button type="button" data-theme-toggle class="ap-icon-btn" aria-label="Toggle dark mode">
+          <span data-theme-icon>${icon("moon", "w-5 h-5")}</span>
+        </button>
+        <button type="button" id="btn-nav-auto-apply" class="ap-btn ap-btn-success ap-navbar-cta">
+          ${icon("bolt", "w-4 h-4 shrink-0")}
+          <span>Start Now</span>
+        </button>
+      </div>
+    </div>
 
-  <header id="app-topbar" class="fixed top-0 left-0 right-0 z-30 flex h-14 items-center justify-between border-b border-gray-200 bg-white/95 px-4 backdrop-blur dark:border-gray-800 dark:bg-gray-900/95 md:hidden">
-    <button type="button" id="sidebar-open" class="rounded-lg p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" aria-label="Open menu">
-      ${icon("menu", "w-6 h-6")}
-    </button>
-    <div class="font-bold text-lg">Apply<span class="text-blue-600 dark:text-blue-400">Pilot</span></div>
-    <button type="button" data-theme-toggle class="rounded-lg p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" aria-label="Toggle theme">
-      <span data-theme-icon>${icon("moon", "w-5 h-5")}</span>
-    </button>
+    <div id="mobile-menu" class="ap-mobile-menu hidden md:hidden" aria-hidden="true">
+      <nav class="ap-mobile-menu-nav" aria-label="Mobile">
+        ${mobileLinks}
+      </nav>
+    </div>
   </header>
-
-  <nav id="app-bottom-nav"
-    class="fixed bottom-0 left-0 right-0 z-50 flex border-t border-gray-200 bg-white pb-[env(safe-area-inset-bottom)] dark:border-gray-800 dark:bg-gray-900 md:hidden">
-    ${bottomLinks}
-  </nav>
   `;
 }
 
-function isSidebarOpen() {
-  const stored = localStorage.getItem(SIDEBAR_KEY);
-  if (stored === null) return window.innerWidth >= 768;
-  return stored === "true";
-}
+function setMobileMenuOpen(open) {
+  const menu = document.getElementById("mobile-menu");
+  const backdrop = document.getElementById("mobile-menu-backdrop");
+  const btn = document.getElementById("mobile-menu-open");
+  if (!menu) return;
 
-function setSidebarOpen(open) {
-  localStorage.setItem(SIDEBAR_KEY, open ? "true" : "false");
-  applySidebarLayout();
-}
-
-function applySidebarLayout() {
-  const sidebar = document.getElementById("app-sidebar");
-  const backdrop = document.getElementById("sidebar-backdrop");
-  const content = document.getElementById("app-content");
-  const openDesktop = document.getElementById("sidebar-open-desktop");
-  if (!sidebar || !content) return;
-
-  const open = isSidebarOpen();
-  const desktop = window.innerWidth >= 768;
-
-  if (desktop) {
-    backdrop?.classList.add("hidden");
-    if (open) {
-      sidebar.classList.remove("-translate-x-full");
-      content.classList.remove("md:ml-0");
-      content.classList.add("md:ml-56");
-      openDesktop?.classList.add("hidden");
-      openDesktop?.classList.remove("md:inline-flex");
-    } else {
-      sidebar.classList.add("-translate-x-full");
-      content.classList.remove("md:ml-56");
-      content.classList.add("md:ml-0");
-      openDesktop?.classList.remove("hidden");
-      openDesktop?.classList.add("md:inline-flex");
-    }
+  menu.classList.toggle("hidden", !open);
+  menu.setAttribute("aria-hidden", open ? "false" : "true");
+  backdrop?.classList.toggle("hidden", !open);
+  btn?.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) {
+    btn.innerHTML = icon("close", "w-6 h-6");
+    btn.setAttribute("aria-label", "Close menu");
   } else {
-    openDesktop?.classList.add("hidden");
-    openDesktop?.classList.remove("md:inline-flex");
-    content.classList.remove("md:ml-56");
-    content.classList.add("md:ml-0");
-    if (open) {
-      sidebar.classList.remove("-translate-x-full");
-      backdrop?.classList.remove("hidden");
-    } else {
-      sidebar.classList.add("-translate-x-full");
-      backdrop?.classList.add("hidden");
-    }
+    btn.innerHTML = icon("menu", "w-6 h-6");
+    btn.setAttribute("aria-label", "Open menu");
   }
 }
 
-function initSidebar() {
-  document.getElementById("sidebar-close")?.addEventListener("click", () => setSidebarOpen(false));
-  document.getElementById("sidebar-open")?.addEventListener("click", () => setSidebarOpen(true));
-  document.getElementById("sidebar-open-desktop")?.addEventListener("click", () => setSidebarOpen(true));
-  document.getElementById("sidebar-backdrop")?.addEventListener("click", () => setSidebarOpen(false));
-  window.addEventListener("resize", applySidebarLayout);
-  applySidebarLayout();
+function initMobileMenu() {
+  const openBtn = document.getElementById("mobile-menu-open");
+  openBtn?.addEventListener("click", () => {
+    const menu = document.getElementById("mobile-menu");
+    setMobileMenuOpen(menu?.classList.contains("hidden"));
+  });
+  document.getElementById("mobile-menu-backdrop")?.addEventListener("click", () => setMobileMenuOpen(false));
+  document.querySelectorAll("[data-nav-mobile]").forEach((link) => {
+    link.addEventListener("click", () => setMobileMenuOpen(false));
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth >= 768) setMobileMenuOpen(false);
+  });
+}
+
+function initNavbarActions() {
+  document.getElementById("btn-nav-auto-apply")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-nav-auto-apply");
+    if (btn?.disabled) return;
+    btn.disabled = true;
+    try {
+      await triggerAutoApply(7);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  api("/api/features").then((f) => {
+    if (!f.auto_apply_enabled) {
+      document.getElementById("btn-nav-auto-apply")?.classList.add("hidden");
+    }
+  }).catch(() => {});
 }
 
 function mountShell(activePage) {
@@ -150,5 +129,6 @@ function mountShell(activePage) {
     btn.addEventListener("click", toggleTheme);
   });
   updateThemeIcons();
-  initSidebar();
+  initMobileMenu();
+  initNavbarActions();
 }

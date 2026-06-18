@@ -451,5 +451,28 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
     # Convert sqlite3.Row objects to dicts
     if rows:
         columns = rows[0].keys()
-        return [dict(zip(columns, row)) for row in rows]
+        jobs = [dict(zip(columns, row)) for row in rows]
+        return [_attach_resume_pdf(j) for j in jobs]
     return []
+
+
+def _attach_resume_pdf(job: dict) -> dict:
+    """Add tailored_resume_pdf path if a PDF exists beside the tailored resume."""
+    raw = job.get("tailored_resume_path")
+    if not raw:
+        job["tailored_resume_pdf"] = None
+        return job
+    p = Path(raw)
+    pdf = p.with_suffix(".pdf") if p.suffix.lower() == ".txt" else p
+    job["tailored_resume_pdf"] = str(pdf) if pdf.is_file() else None
+    return job
+
+
+def clear_all_jobs(conn: sqlite3.Connection | None = None) -> int:
+    """Delete every job row. Returns number of rows removed."""
+    if conn is None:
+        conn = get_connection()
+    count = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    conn.execute("DELETE FROM jobs")
+    conn.commit()
+    return count

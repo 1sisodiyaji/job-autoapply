@@ -13,13 +13,15 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from applypilot.config import ensure_dirs, get_tier, load_env
+from applypilot.config import ensure_dirs, get_tier, load_env, auto_apply_enabled, APP_DIR, TAILORED_DIR
 from applypilot.database import (
+    clear_all_jobs,
     count_auto_apply_queue,
     get_jobs_by_stage,
     get_stats,
     init_db,
     is_job_applied,
+    _attach_resume_pdf,
 )
 from applypilot.web import io
 from applypilot.web.logs import clear_logs, get_logs, install_web_logging
@@ -103,6 +105,13 @@ def create_app() -> FastAPI:
         ensure_dirs()
         init_db()
         install_web_logging()
+        from applypilot.scheduler import start_scheduler
+        start_scheduler()
+
+    @app.on_event("shutdown")
+    def _shutdown() -> None:
+        from applypilot.scheduler import stop_scheduler
+        stop_scheduler()
 
     # --- Static pages ---
 
@@ -117,6 +126,44 @@ def create_app() -> FastAPI:
     @app.get("/jobs", response_class=HTMLResponse)
     def page_jobs() -> FileResponse:
         return FileResponse(STATIC_DIR / "jobs.html")
+
+    @app.get("/jobspy", response_class=HTMLResponse)
+    def page_jobspy() -> FileResponse:
+        return FileResponse(STATIC_DIR / "jobspy.html")
+
+    @app.get("/api/jobspy/schema")
+    def api_jobspy_schema() -> dict[str, Any]:
+        """Document scrape_jobs parameters exposed in the JobSpy provider UI."""
+        from applypilot.discovery.jobspy import default_jobspy_config
+
+        return {
+            "boards": ["indeed", "linkedin", "glassdoor", "zip_recruiter", "google"],
+            "job_types": ["fulltime", "parttime", "internship", "contract", "temporary"],
+            "description_formats": ["markdown", "html"],
+            "defaults": default_jobspy_config(),
+            "scrape_params": [
+                {"key": "site_name", "source": "boards", "type": "list", "desc": "Job boards to scrape"},
+                {"key": "search_term", "source": "queries", "type": "string", "desc": "Search keywords per query"},
+                {"key": "location", "source": "locations", "type": "string", "desc": "Geographic location per search"},
+                {"key": "results_wanted", "source": "defaults.results_per_site", "type": "int", "desc": "Max results per board per query"},
+                {"key": "hours_old", "source": "defaults.hours_old", "type": "int", "desc": "Only jobs posted within N hours"},
+                {"key": "distance", "source": "defaults.distance", "type": "int", "desc": "Search radius in miles (Indeed)"},
+                {"key": "job_type", "source": "defaults.job_type", "type": "enum", "desc": "Employment type filter"},
+                {"key": "easy_apply", "source": "defaults.easy_apply", "type": "bool", "desc": "LinkedIn Easy Apply only"},
+                {"key": "is_remote", "source": "locations.remote", "type": "bool", "desc": "Remote-only filter per location"},
+                {"key": "country_indeed", "source": "defaults.country_indeed", "type": "string", "desc": "Indeed country code"},
+                {"key": "proxies", "source": "proxy / jobspy.proxy", "type": "string", "desc": "HTTP proxy host:port or host:port:user:pass"},
+                {"key": "description_format", "source": "jobspy.description_format", "type": "enum", "desc": "Job description output format"},
+                {"key": "linkedin_fetch_description", "source": "jobspy.linkedin_fetch_description", "type": "bool", "desc": "Fetch full LinkedIn descriptions"},
+                {"key": "linkedin_company_ids", "source": "jobspy.linkedin_company_ids", "type": "list[int]", "desc": "Limit LinkedIn to company IDs"},
+                {"key": "google_search_term", "source": "jobspy.google_search_term", "type": "string", "desc": "Override term for Google Jobs board"},
+                {"key": "offset", "source": "jobspy.offset", "type": "int", "desc": "Pagination offset for results"},
+                {"key": "enforce_annual_salary", "source": "jobspy.enforce_annual_salary", "type": "bool", "desc": "Normalize salary to annual"},
+                {"key": "verbose", "source": "jobspy.verbose", "type": "int", "desc": "JobSpy log verbosity (0–2)"},
+                {"key": "user_agent", "source": "jobspy.user_agent", "type": "string", "desc": "Custom HTTP user agent"},
+                {"key": "ca_cert", "source": "jobspy.ca_cert", "type": "string", "desc": "Path to custom CA certificate"},
+            ],
+        }
 
     # --- Profile (file I/O) ---
 
@@ -185,21 +232,28 @@ def create_app() -> FastAPI:
         return io.read_settings(mask_secrets=True)
 
     @app.post("/api/settings")
-    def api_save_settings(payload: SettingsPayload) -> dict[str, str]:
+    def api_save_settings(payload: SettingsPayload) -> dict[str, Any]:
         path = io.write_settings(payload.values)
         load_env()
         from applypilot.llm import reset_client
-        reset_client()
-        return {"status": "saved", "path": str(path)}
+
+        deferred = not reset_client()
+        result: dict[str, Any] = {"status": "saved", "path": str(path)}
+        if deferred:
+            result["llm_reset_deferred"] = True
+            result["note"] = "Settings saved; LLM will reload after the current pipeline finishes."
+        return result
 
     @app.get("/api/llm/status")
     def api_llm_status() -> dict[str, Any]:
         """Check which LLM is active and whether Ollama is reachable."""
         import httpx
         from applypilot.llm import get_provider_info, reset_client
+        from applypilot.pipeline_guard import is_pipeline_active
 
         load_env()
-        reset_client()
+        if not is_pipeline_active():
+            reset_client()
         info = get_provider_info()
         result: dict[str, Any] = {"active": info, "ollama": {"reachable": False, "models": []}}
 
@@ -221,7 +275,36 @@ def create_app() -> FastAPI:
 
     @app.get("/api/stats")
     def api_stats() -> dict[str, Any]:
-        return get_stats()
+        stats = get_stats()
+        tailored = get_jobs_by_stage(stage="tailored", limit=0)
+        stats["pdf_ready"] = sum(
+            1 for j in tailored if _attach_resume_pdf(j).get("tailored_resume_pdf")
+        )
+        stats["auto_apply_enabled"] = auto_apply_enabled()
+        return stats
+
+    @app.get("/api/features")
+    def api_features() -> dict[str, Any]:
+        from applypilot.config import (
+            schedule_clear_before_run,
+            schedule_enabled,
+            schedule_interval_hours,
+            schedule_min_score,
+            scheduled_pipeline_stages,
+        )
+        from applypilot.scheduler import get_schedule_status
+
+        return {
+            "auto_apply_enabled": auto_apply_enabled(),
+            "schedule": {
+                **get_schedule_status(),
+                "configured_enabled": schedule_enabled(),
+                "interval_hours": schedule_interval_hours(),
+                "stages": scheduled_pipeline_stages(),
+                "clear_before_run": schedule_clear_before_run(),
+                "min_score": schedule_min_score(),
+            },
+        }
 
     @app.get("/api/jobs")
     def api_jobs(
@@ -231,6 +314,31 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         jobs = get_jobs_by_stage(stage=stage, min_score=min_score, limit=limit)
         return {"jobs": jobs, "count": len(jobs), "stage": stage}
+
+    @app.get("/api/jobs/resume-pdf")
+    def api_jobs_resume_pdf(url: str = Query(..., description="Job URL from database")) -> FileResponse:
+        """Download/view tailored resume PDF for a job."""
+        from applypilot.database import get_connection
+
+        conn = get_connection()
+        row = conn.execute(
+            "SELECT tailored_resume_path FROM jobs WHERE url = ? OR application_url = ? LIMIT 1",
+            (url, url),
+        ).fetchone()
+        if not row or not row["tailored_resume_path"]:
+            raise HTTPException(status_code=404, detail="No tailored resume for this job")
+
+        job = _attach_resume_pdf({"tailored_resume_path": row["tailored_resume_path"]})
+        pdf_raw = job.get("tailored_resume_pdf")
+        if not pdf_raw:
+            raise HTTPException(status_code=404, detail="PDF not generated yet — run tailor + pdf stage")
+
+        pdf_path = Path(pdf_raw).resolve()
+        allowed_roots = (APP_DIR.resolve(), TAILORED_DIR.resolve())
+        if not any(str(pdf_path).startswith(str(root)) for root in allowed_roots):
+            raise HTTPException(status_code=403, detail="Invalid resume path")
+
+        return FileResponse(pdf_path, media_type="application/pdf", filename=pdf_path.name)
 
     @app.get("/api/jobs/ready")
     def api_jobs_ready(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
@@ -254,6 +362,7 @@ def create_app() -> FastAPI:
             (limit,),
         ).fetchall()
         jobs = [dict(zip(r.keys(), r)) for r in rows] if rows else []
+        jobs = [_attach_resume_pdf(j) for j in jobs]
         return {"jobs": jobs, "count": len(jobs)}
 
     @app.get("/api/logs")
@@ -278,7 +387,9 @@ def create_app() -> FastAPI:
             PROFILE_PATH,
             RESUME_PATH,
             SEARCH_CONFIG_PATH,
+            claude_apply_model,
             get_chrome_path,
+            use_claude_ollama,
         )
 
         checks: list[dict[str, str]] = []
@@ -352,6 +463,8 @@ def create_app() -> FastAPI:
                     claude_note = f"found at {claude} but cannot run (restart server?)"
             except OSError:
                 claude_note = f"found at {claude} but spawn failed — use full path (Windows)"
+        if use_claude_ollama() and claude_ok:
+            claude_note = f"{claude_note} via Ollama ({claude_apply_model()})"
         checks.append({
             "name": "Claude Code CLI",
             "status": "ok" if claude_ok else "missing",
@@ -378,14 +491,28 @@ def create_app() -> FastAPI:
 
     @app.get("/api/pipeline/status")
     def api_pipeline_status() -> dict[str, Any]:
+        from applypilot.pipeline_guard import is_pipeline_active, pipeline_holder
+
         with _state_lock:
-            return dict(_pipeline_state)
+            out = dict(_pipeline_state)
+        out["any_pipeline_active"] = is_pipeline_active()
+        out["pipeline_holder"] = pipeline_holder()
+        return out
 
     @app.post("/api/pipeline/run")
     def api_pipeline_run(payload: PipelineRunPayload) -> dict[str, str]:
+        from applypilot.pipeline_guard import pipeline_holder, release_pipeline, try_acquire_pipeline
+
         with _state_lock:
             if _pipeline_state["running"]:
                 raise HTTPException(status_code=409, detail="Pipeline already running")
+
+        if not try_acquire_pipeline("web"):
+            holder = pipeline_holder() or "scheduled"
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pipeline already running ({holder}) — wait for it to finish.",
+            )
 
         def _run() -> None:
             with _state_lock:
@@ -418,9 +545,52 @@ def create_app() -> FastAPI:
             finally:
                 with _state_lock:
                     _pipeline_state["running"] = False
+                release_pipeline("web")
 
         threading.Thread(target=_run, daemon=True, name="web-pipeline").start()
         return {"status": "started"}
+
+    @app.get("/api/schedule/status")
+    def api_schedule_status() -> dict[str, Any]:
+        from applypilot.scheduler import get_schedule_status
+        from applypilot.config import (
+            schedule_clear_before_run,
+            schedule_enabled,
+            schedule_interval_hours,
+            schedule_min_score,
+            scheduled_pipeline_stages,
+        )
+
+        return {
+            **get_schedule_status(),
+            "configured_enabled": schedule_enabled(),
+            "interval_hours": schedule_interval_hours(),
+            "stages": scheduled_pipeline_stages(),
+            "clear_before_run": schedule_clear_before_run(),
+            "min_score": schedule_min_score(),
+        }
+
+    @app.post("/api/schedule/run-now")
+    def api_schedule_run_now() -> dict[str, str]:
+        from applypilot.pipeline_guard import is_pipeline_active, pipeline_holder
+        from applypilot.scheduler import run_scheduled_pipeline_now
+
+        with _state_lock:
+            if _pipeline_state["running"]:
+                raise HTTPException(status_code=409, detail="Manual pipeline already running")
+        if is_pipeline_active():
+            holder = pipeline_holder() or "unknown"
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pipeline already running ({holder}) — wait for it to finish.",
+            )
+        run_scheduled_pipeline_now()
+        return {"status": "started"}
+
+    @app.post("/api/jobs/clear")
+    def api_clear_jobs() -> dict[str, Any]:
+        removed = clear_all_jobs()
+        return {"status": "ok", "removed": removed}
 
     # --- Apply (calls existing core for a single job) ---
 

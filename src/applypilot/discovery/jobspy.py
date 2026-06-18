@@ -93,6 +93,66 @@ def _get_boards(search_cfg: dict) -> list[str]:
     return ["indeed", "linkedin", "zip_recruiter"]
 
 
+def _get_jobspy_config(search_cfg: dict) -> dict:
+    """Provider-specific options from searches.yaml jobspy block."""
+    return search_cfg.get("jobspy") or {}
+
+
+def _apply_jobspy_options(kwargs: dict, search_cfg: dict, sites: list[str]) -> None:
+    """Merge optional jobspy.* settings into scrape_jobs kwargs."""
+    opts = _get_jobspy_config(search_cfg)
+
+    if opts.get("description_format"):
+        kwargs["description_format"] = str(opts["description_format"])
+
+    verbose = opts.get("verbose")
+    if verbose is not None:
+        kwargs["verbose"] = int(verbose)
+
+    if opts.get("offset") is not None:
+        kwargs["offset"] = int(opts["offset"])
+
+    if opts.get("enforce_annual_salary"):
+        kwargs["enforce_annual_salary"] = True
+
+    if opts.get("user_agent"):
+        kwargs["user_agent"] = str(opts["user_agent"])
+
+    if opts.get("ca_cert"):
+        kwargs["ca_cert"] = str(opts["ca_cert"])
+
+    google_term = opts.get("google_search_term")
+    if google_term and "google" in sites:
+        kwargs["google_search_term"] = str(google_term)
+
+    li_ids = opts.get("linkedin_company_ids")
+    if li_ids and "linkedin" in sites:
+        kwargs["linkedin_company_ids"] = [int(x) for x in li_ids]
+
+    li_fetch = opts.get("linkedin_fetch_description")
+    if li_fetch is not None and "linkedin" in sites:
+        kwargs["linkedin_fetch_description"] = bool(li_fetch)
+    elif "linkedin" in sites and "linkedin_fetch_description" not in kwargs:
+        kwargs["linkedin_fetch_description"] = True
+
+
+def default_jobspy_config() -> dict:
+    """Default JobSpy provider options for new configs / UI."""
+    return {
+        "description_format": "markdown",
+        "linkedin_fetch_description": True,
+        "linkedin_company_ids": [],
+        "google_search_term": "",
+        "offset": 0,
+        "enforce_annual_salary": False,
+        "verbose": 0,
+        "user_agent": "",
+        "ca_cert": "",
+        "max_retries": 2,
+        "backoff_seconds": 5.0,
+    }
+
+
 def _get_user_experience_years(search_cfg: dict) -> int | None:
     """Experience years from filters block or profile.json."""
     filt = search_cfg.get("filters", {})
@@ -295,6 +355,7 @@ def _run_one_search(
     proxy_config: dict | None,
     defaults: dict,
     max_retries: int,
+    backoff: float,
     accept_locs: list[str],
     reject_locs: list[str],
     glassdoor_map: dict,
@@ -344,10 +405,9 @@ def _run_one_search(
             kwargs["is_remote"] = True
         if proxy_config:
             kwargs["proxies"] = [proxy_config["jobspy"]]
-        if "linkedin" in other_sites:
-            kwargs["linkedin_fetch_description"] = True
+        _apply_jobspy_options(kwargs, search_cfg or {}, other_sites)
         try:
-            df = _scrape_with_retry(kwargs, max_retries=max_retries)
+            df = _scrape_with_retry(kwargs, max_retries=max_retries, backoff=backoff)
             all_dfs.append(df)
         except Exception as e:
             log.error("[%s] (non-gd): %s", label, e)
@@ -372,8 +432,9 @@ def _run_one_search(
             gd_kwargs["is_remote"] = True
         if proxy_config:
             gd_kwargs["proxies"] = [proxy_config["jobspy"]]
+        _apply_jobspy_options(gd_kwargs, search_cfg or {}, ["glassdoor"])
         try:
-            gd_df = _scrape_with_retry(gd_kwargs, max_retries=max_retries)
+            gd_df = _scrape_with_retry(gd_kwargs, max_retries=max_retries, backoff=backoff)
             all_dfs.append(gd_df)
         except Exception as e:
             log.error("[%s] (glassdoor): %s", label, e)
@@ -496,6 +557,7 @@ def _full_crawl(
     hours_old: int = 72,
     proxy: str | None = None,
     max_retries: int = 2,
+    backoff: float = 5.0,
 ) -> dict:
     """Run all search queries from search config across all locations."""
     if sites is None:
@@ -540,7 +602,7 @@ def _full_crawl(
     for s in searches:
         result = _run_one_search(
             s, sites, results_per_site, hours_old,
-            proxy_config, defaults, max_retries,
+            proxy_config, defaults, max_retries, backoff,
             accept_locs, reject_locs, glassdoor_map,
             search_cfg=search_cfg,
         )
@@ -569,6 +631,32 @@ def _full_crawl(
     }
 
 
+def _cap_total_jobs(max_jobs: int) -> int:
+    """Keep only the newest *max_jobs* rows in the jobs table."""
+    if max_jobs <= 0:
+        return 0
+
+    conn = get_connection()
+    total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    if total <= max_jobs:
+        return 0
+
+    overflow = total - max_jobs
+    conn.execute(
+        """
+        DELETE FROM jobs WHERE url IN (
+            SELECT url FROM jobs
+            ORDER BY discovered_at ASC
+            LIMIT ?
+        )
+        """,
+        (overflow,),
+    )
+    conn.commit()
+    log.info("Capped job list to %d (removed %d oldest)", max_jobs, overflow)
+    return overflow
+
+
 # -- Public entry point ------------------------------------------------------
 
 def run_discovery(cfg: dict | None = None) -> dict:
@@ -591,14 +679,17 @@ def run_discovery(cfg: dict | None = None) -> dict:
         log.warning("No search configuration found. Run `applypilot init` to create one.")
         return {"new": 0, "existing": 0, "errors": 0, "db_total": 0, "queries": 0}
 
-    proxy = cfg.get("proxy")
+    proxy = cfg.get("proxy") or _get_jobspy_config(cfg).get("proxy")
     sites = cfg.get("boards") or cfg.get("sites")
     results_per_site = cfg.get("defaults", {}).get("results_per_site", 100)
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")
     locations = cfg.get("location_labels")
+    js_opts = _get_jobspy_config(cfg)
+    max_retries = int(js_opts.get("max_retries", 2))
+    backoff = float(js_opts.get("backoff_seconds", 5.0))
 
-    return _full_crawl(
+    result = _full_crawl(
         search_cfg=cfg,
         tiers=tiers,
         locations=locations,
@@ -606,4 +697,14 @@ def run_discovery(cfg: dict | None = None) -> dict:
         results_per_site=results_per_site,
         hours_old=hours_old,
         proxy=proxy,
+        max_retries=max_retries,
+        backoff=backoff,
     )
+
+    max_jobs = cfg.get("discovery", {}).get("max_jobs", 0)
+    if max_jobs:
+        removed = _cap_total_jobs(int(max_jobs))
+        result["capped"] = removed
+        result["db_total"] = get_connection().execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+
+    return result

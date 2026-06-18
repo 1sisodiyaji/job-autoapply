@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>JobSpy Provider — ApplyPilot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: "class" };</script>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="min-h-full ap-page-bg">
+
+  <div id="app-shell"></div>
+
+  <div id="app-content" class="min-h-screen pt-16">
+    <main class="ap-main">
+
+      <header class="ap-page-hero">
+        <div class="ap-page-hero-main">
+          <div class="ap-page-hero-icon ap-stat-icon--ready" id="page-icon" aria-hidden="true"></div>
+          <div class="ap-page-header">
+            <h1 class="ap-page-title">JobSpy Provider</h1>
+            <p class="ap-page-desc">Configure every parameter passed to <code class="text-xs bg-black/5 dark:bg-white/10 px-1.5 py-0.5 rounded">python-jobspy</code> — boards, search defaults, LinkedIn options, and advanced scraping settings. Saved to <code class="text-xs">~/.applypilot/searches.yaml</code>.</p>
+          </div>
+        </div>
+        <div class="ap-page-hero-actions">
+          <button type="button" id="btn-run-discover" class="ap-btn ap-btn-success">
+            <span id="discover-icon"></span> Run Discover
+          </button>
+          <button type="button" id="btn-save" class="ap-btn ap-btn-primary">Save Config</button>
+        </div>
+      </header>
+
+      <div id="discover-status" class="hidden ap-banner ap-banner-info text-sm"></div>
+
+      <!-- Job Boards -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Job Boards</h2>
+          <p class="ap-card-subtitle">Select which sites JobSpy scrapes (<code>site_name</code>)</p>
+        </div>
+        <div class="ap-card-body">
+          <div class="flex flex-wrap gap-2" id="boards-grid"></div>
+        </div>
+      </section>
+
+      <!-- Search Defaults -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Search Defaults</h2>
+          <p class="ap-card-subtitle">Core scrape parameters applied to every query × location combination</p>
+        </div>
+        <div class="ap-card-body grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" id="defaults-grid"></div>
+      </section>
+
+      <!-- Queries & Locations -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Queries &amp; Locations</h2>
+          <p class="ap-card-subtitle">Search terms and geographic targets (<code>search_term</code>, <code>location</code>, <code>is_remote</code>)</p>
+        </div>
+        <div class="ap-card-body grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div>
+            <label class="ap-label">Queries <span class="text-[var(--ap-text-muted)] font-normal">— one per line: query | tier</span></label>
+            <textarea id="queries" rows="8" class="ap-textarea font-mono text-sm" placeholder="Backend Engineer Python | 1"></textarea>
+          </div>
+          <div>
+            <label class="ap-label">Locations <span class="text-[var(--ap-text-muted)] font-normal">— one per line: location | remote true/false</span></label>
+            <textarea id="locations" rows="8" class="ap-textarea font-mono text-sm" placeholder="Remote, India | true"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- LinkedIn & Google -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Board-Specific Options</h2>
+          <p class="ap-card-subtitle">LinkedIn and Google Jobs parameters</p>
+        </div>
+        <div class="ap-card-body space-y-4" id="board-options"></div>
+      </section>
+
+      <!-- Post-fetch Filters -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Post-Fetch Filters</h2>
+          <p class="ap-card-subtitle">Applied after JobSpy returns results, before saving to database</p>
+        </div>
+        <div class="ap-card-body space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" id="filters-grid"></div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div>
+              <label class="ap-label">Accept location patterns</label>
+              <textarea id="accept-locations" rows="3" class="ap-textarea font-mono text-sm"></textarea>
+              <p class="ap-hint">Remote jobs always pass. Non-remote must match one pattern.</p>
+            </div>
+            <div>
+              <label class="ap-label">Reject location patterns</label>
+              <textarea id="reject-locations" rows="3" class="ap-textarea font-mono text-sm"></textarea>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div>
+              <label class="ap-label">Title must contain</label>
+              <textarea id="must-contain" rows="3" class="ap-textarea font-mono text-sm" placeholder="backend&#10;full stack"></textarea>
+            </div>
+            <div>
+              <label class="ap-label">Exclude titles</label>
+              <textarea id="exclude-titles" rows="3" class="ap-textarea font-mono text-sm"></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Advanced -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Advanced &amp; Network</h2>
+          <p class="ap-card-subtitle">Retry logic, proxy, verbosity, and low-level scrape options</p>
+        </div>
+        <div class="ap-card-body space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" id="advanced-grid"></div>
+          <div>
+            <label class="ap-label">Proxy</label>
+            <input type="text" id="proxy" class="ap-input font-mono" placeholder="host:port or host:port:user:pass">
+            <p class="ap-hint">Optional HTTP proxy for all JobSpy requests (<code>proxies</code>)</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Discovery cap -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Discovery Limits</h2>
+          <p class="ap-card-subtitle">Cap total jobs kept in database after a discover run</p>
+        </div>
+        <div class="ap-card-body grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="ap-field-group">
+            <label class="ap-label" for="max-jobs">Max jobs in database</label>
+            <input type="number" id="max-jobs" class="ap-input" min="0" value="50">
+            <p class="ap-hint">0 = unlimited. Oldest jobs are removed when over limit.</p>
+          </div>
+          <div class="ap-field-group">
+            <label class="ap-label">Discovery sources</label>
+            <label class="flex items-center gap-2 mt-2 cursor-pointer">
+              <input type="checkbox" id="src-jobspy" checked class="rounded accent-blue-600">
+              <span class="text-sm">JobSpy enabled in pipeline</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Param reference -->
+      <section class="ap-card">
+        <div class="ap-card-header flex items-center justify-between">
+          <div>
+            <h2 class="ap-card-title">Parameter Reference</h2>
+            <p class="ap-card-subtitle">All scrape_jobs arguments mapped to this UI</p>
+          </div>
+          <button type="button" id="btn-toggle-ref" class="ap-btn ap-btn-secondary text-xs py-2">Show</button>
+        </div>
+        <div class="ap-card-body hidden" id="param-ref">
+          <div class="overflow-x-auto">
+            <table class="ap-table w-full text-sm">
+              <thead><tr><th class="px-3 py-2 text-left">Parameter</th><th class="px-3 py-2 text-left">UI Field</th><th class="px-3 py-2 text-left">Description</th></tr></thead>
+              <tbody id="param-ref-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <div class="flex justify-end pb-8">
+        <button type="button" id="btn-save-bottom" class="ap-btn ap-btn-primary">Save JobSpy Config</button>
+      </div>
+    </main>
+  </div>
+
+  <script src="/static/js/icons.js"></script>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/layout.js"></script>
+  <script>
+    mountShell("jobspy");
+    initPageIcon("radar", "ready");
+    document.getElementById("discover-icon").innerHTML = icon("play", "w-4 h-4");
+
+    const BOARDS = [
+      { id: "indeed", label: "Indeed" },
+      { id: "linkedin", label: "LinkedIn" },
+      { id: "glassdoor", label: "Glassdoor" },
+      { id: "zip_recruiter", label: "ZipRecruiter" },
+      { id: "google", label: "Google Jobs" },
+    ];
+
+    const JOB_TYPES = ["fulltime", "parttime", "internship", "contract", "temporary"];
+
+    function field(id, label, type = "text", opts = {}) {
+      const hint = opts.hint ? `<p class="ap-hint">${opts.hint}</p>` : "";
+      if (type === "select") {
+        const optsHtml = (opts.options || []).map((o) =>
+          `<option value="${esc(o.v ?? o)}">${esc(o.l ?? o)}</option>`
+        ).join("");
+        return `<div class="ap-field-group"><label class="ap-label" for="${id}">${label}</label><select id="${id}" class="ap-select">${optsHtml}</select>${hint}</div>`;
+      }
+      if (type === "checkbox") {
+        return `<label class="flex items-center gap-3 cursor-pointer py-1"><input type="checkbox" id="${id}" class="rounded accent-blue-600"><span class="text-sm font-medium">${label}</span></label>${hint}`;
+      }
+      const attrs = [
+        type === "number" ? 'type="number"' : 'type="text"',
+        opts.min != null ? `min="${opts.min}"` : "",
+        opts.max != null ? `max="${opts.max}"` : "",
+        opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : "",
+        opts.step ? `step="${opts.step}"` : "",
+      ].filter(Boolean).join(" ");
+      return `<div class="ap-field-group"><label class="ap-label" for="${id}">${label}</label><input id="${id}" class="ap-input" ${attrs} value="${esc(opts.value ?? "")}">${hint}</div>`;
+    }
+
+    function renderBoards(selected) {
+      document.getElementById("boards-grid").innerHTML = BOARDS.map((b) => `
+        <label class="ap-board-chip">
+          <input type="checkbox" name="board" value="${b.id}" ${selected.includes(b.id) ? "checked" : ""}>
+          ${b.label}
+        </label>`).join("");
+    }
+
+    function renderForm() {
+      document.getElementById("defaults-grid").innerHTML = [
+        field("results-per-site", "Results per site", "number", { min: 1, max: 500, hint: "results_wanted — max per board per query" }),
+        field("hours-old", "Hours old", "number", { min: 1, max: 720, hint: "Only jobs posted within N hours" }),
+        field("distance", "Distance (miles)", "number", { min: 0, max: 200, hint: "Indeed search radius" }),
+        field("job-type", "Job type", "select", { options: JOB_TYPES.map((t) => ({ v: t, l: t })), hint: "job_type filter" }),
+        field("country", "Country (Indeed)", "text", { placeholder: "India or usa", hint: "country_indeed — also set top-level country" }),
+        field("country-indeed", "Indeed country code", "text", { placeholder: "usa", hint: "defaults.country_indeed lowercase code" }),
+      ].join("");
+
+      document.getElementById("board-options").innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          ${field("easy-apply", "LinkedIn Easy Apply only", "checkbox")}
+          ${field("li-fetch-desc", "Fetch LinkedIn descriptions", "checkbox")}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
+          ${field("li-company-ids", "LinkedIn company IDs", "text", { placeholder: "12345, 67890", hint: "Comma-separated — limits LinkedIn to these companies" })}
+          ${field("google-term", "Google search term override", "text", { placeholder: "Optional — overrides query for Google board", hint: "google_search_term" })}
+        </div>`;
+
+      document.getElementById("filters-grid").innerHTML = [
+        field("exp-years", "Your experience (years)", "number", { min: 0, max: 30 }),
+        field("exp-slack", "Experience slack (years)", "number", { min: 0, max: 10, hint: "Allow jobs requiring up to N years above yours" }),
+        field("max-years-req", "Max years required", "number", { min: 0, max: 20 }),
+        field("skip-senior", "Skip senior titles", "checkbox"),
+      ].join("");
+
+      document.getElementById("advanced-grid").innerHTML = [
+        field("desc-format", "Description format", "select", { options: [{ v: "markdown", l: "Markdown" }, { v: "html", l: "HTML" }] }),
+        field("offset", "Result offset", "number", { min: 0, max: 500, hint: "Pagination offset" }),
+        field("verbose", "Verbose level", "number", { min: 0, max: 2, hint: "JobSpy log verbosity 0–2" }),
+        field("max-retries", "Max retries", "number", { min: 0, max: 10 }),
+        field("backoff", "Backoff (seconds)", "number", { min: 1, max: 60, step: "0.5" }),
+        field("enforce-salary", "Enforce annual salary", "checkbox"),
+        field("user-agent", "Custom user agent", "text", { placeholder: "Optional" }),
+        field("ca-cert", "CA certificate path", "text", { placeholder: "/path/to/ca.pem" }),
+      ].join("");
+    }
+
+    function parseQueries(text) {
+      return String(text || "").split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+        const [q, tier] = line.split("|").map((s) => s.trim());
+        return { query: q, tier: parseInt(tier, 10) || 1 };
+      });
+    }
+
+    function parseLocations(text) {
+      return String(text || "").split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+        const parts = line.split("|").map((s) => s.trim());
+        const remote = (parts[1] || "false").toLowerCase() === "true";
+        return { location: parts[0], remote };
+      });
+    }
+
+    function linesFromList(arr) {
+      return (arr || []).join("\n");
+    }
+
+    function loadIntoForm(searches) {
+      const boards = searches.boards || ["indeed", "linkedin"];
+      renderBoards(boards);
+
+      const d = searches.defaults || {};
+      document.getElementById("results-per-site").value = d.results_per_site ?? 50;
+      document.getElementById("hours-old").value = d.hours_old ?? 72;
+      document.getElementById("distance").value = d.distance ?? 0;
+      document.getElementById("job-type").value = d.job_type || "fulltime";
+      document.getElementById("country").value = searches.country || "India";
+      document.getElementById("country-indeed").value = d.country_indeed || "usa";
+
+      const js = searches.jobspy || {};
+      document.getElementById("easy-apply").checked = !!d.easy_apply;
+      document.getElementById("li-fetch-desc").checked = js.linkedin_fetch_description !== false;
+      document.getElementById("li-company-ids").value = (js.linkedin_company_ids || []).join(", ");
+      document.getElementById("google-term").value = js.google_search_term || "";
+      document.getElementById("desc-format").value = js.description_format || "markdown";
+      document.getElementById("offset").value = js.offset ?? 0;
+      document.getElementById("verbose").value = js.verbose ?? 0;
+      document.getElementById("max-retries").value = js.max_retries ?? 2;
+      document.getElementById("backoff").value = js.backoff_seconds ?? 5;
+      document.getElementById("enforce-salary").checked = !!js.enforce_annual_salary;
+      document.getElementById("user-agent").value = js.user_agent || "";
+      document.getElementById("ca-cert").value = js.ca_cert || "";
+      document.getElementById("proxy").value = js.proxy || searches.proxy || "";
+
+      const f = searches.filters || {};
+      document.getElementById("exp-years").value = f.experience_years ?? 2;
+      document.getElementById("exp-slack").value = f.experience_slack_years ?? 1;
+      document.getElementById("max-years-req").value = f.max_years_required ?? "";
+      document.getElementById("skip-senior").checked = f.skip_senior_titles !== false;
+
+      const loc = searches.location || {};
+      document.getElementById("accept-locations").value = linesFromList(loc.accept_patterns || []);
+      document.getElementById("reject-locations").value = linesFromList(loc.reject_patterns || []);
+      document.getElementById("must-contain").value = linesFromList(f.title_must_contain || []);
+      document.getElementById("exclude-titles").value = linesFromList(f.exclude_titles || searches.exclude_titles || []);
+
+      document.getElementById("queries").value = (searches.queries || [])
+        .map((q) => `${q.query} | ${q.tier ?? 1}`).join("\n");
+      document.getElementById("locations").value = (searches.locations || [])
+        .map((l) => `${l.location} | ${l.remote ? "true" : "false"}`).join("\n");
+
+      document.getElementById("max-jobs").value = searches.discovery?.max_jobs ?? 50;
+      const sources = searches.discovery?.sources || ["jobspy"];
+      document.getElementById("src-jobspy").checked = sources.includes("jobspy");
+    }
+
+    function collectForm() {
+      const boards = [...document.querySelectorAll('input[name="board"]:checked')].map((el) => el.value);
+      const liIds = splitComma(document.getElementById("li-company-ids").value).map(Number).filter((n) => !isNaN(n));
+
+      const existingSources = loadedSearches.discovery?.sources || [];
+      const otherSources = existingSources.filter((s) => s !== "jobspy");
+      const sources = document.getElementById("src-jobspy").checked
+        ? ["jobspy", ...otherSources]
+        : otherSources;
+
+      const collected = {
+        country: document.getElementById("country").value.trim() || "India",
+        discovery: {
+          ...loadedSearches.discovery,
+          sources,
+          max_jobs: parseInt(document.getElementById("max-jobs").value, 10) || 0,
+        },
+        boards,
+        defaults: {
+          ...loadedSearches.defaults,
+          results_per_site: parseInt(document.getElementById("results-per-site").value, 10) || 50,
+          hours_old: parseInt(document.getElementById("hours-old").value, 10) || 72,
+          distance: parseInt(document.getElementById("distance").value, 10) || 0,
+          job_type: document.getElementById("job-type").value,
+          easy_apply: document.getElementById("easy-apply").checked,
+          country_indeed: document.getElementById("country-indeed").value.trim().toLowerCase() || "usa",
+        },
+        jobspy: {
+          description_format: document.getElementById("desc-format").value,
+          linkedin_fetch_description: document.getElementById("li-fetch-desc").checked,
+          linkedin_company_ids: liIds,
+          google_search_term: document.getElementById("google-term").value.trim(),
+          offset: parseInt(document.getElementById("offset").value, 10) || 0,
+          enforce_annual_salary: document.getElementById("enforce-salary").checked,
+          verbose: parseInt(document.getElementById("verbose").value, 10) || 0,
+          user_agent: document.getElementById("user-agent").value.trim(),
+          ca_cert: document.getElementById("ca-cert").value.trim(),
+          max_retries: parseInt(document.getElementById("max-retries").value, 10) || 2,
+          backoff_seconds: parseFloat(document.getElementById("backoff").value) || 5,
+          proxy: document.getElementById("proxy").value.trim(),
+        },
+        queries: parseQueries(document.getElementById("queries").value),
+        locations: parseLocations(document.getElementById("locations").value),
+        location: {
+          accept_patterns: document.getElementById("accept-locations").value.split("\n").map((s) => s.trim()).filter(Boolean),
+          reject_patterns: document.getElementById("reject-locations").value.split("\n").map((s) => s.trim()).filter(Boolean),
+        },
+        filters: {
+          ...loadedSearches.filters,
+          experience_years: parseInt(document.getElementById("exp-years").value, 10) || 0,
+          experience_slack_years: parseInt(document.getElementById("exp-slack").value, 10) || 0,
+          max_years_required: parseInt(document.getElementById("max-years-req").value, 10) || undefined,
+          skip_senior_titles: document.getElementById("skip-senior").checked,
+          title_must_contain: document.getElementById("must-contain").value.split("\n").map((s) => s.trim()).filter(Boolean),
+          exclude_titles: document.getElementById("exclude-titles").value.split("\n").map((s) => s.trim()).filter(Boolean),
+        },
+      };
+
+      const proxyVal = document.getElementById("proxy").value.trim();
+      if (proxyVal) collected.proxy = proxyVal;
+
+      return { ...loadedSearches, ...collected };
+    }
+
+    async function saveConfig() {
+      const searches = collectForm();
+      if (!searches.boards.length) { toast("Select at least one job board", "error"); return; }
+      if (!searches.queries.length) { toast("Add at least one query", "error"); return; }
+      if (!searches.locations.length) { toast("Add at least one location", "error"); return; }
+      await api("/api/searches", { method: "POST", body: JSON.stringify({ searches }) });
+      toast("JobSpy config saved");
+    }
+
+    async function runDiscover() {
+      try {
+        await saveConfig();
+        await api("/api/pipeline/run", { method: "POST", body: JSON.stringify({ stages: ["discover"], min_score: 7, workers: 1, validation: "lenient" }) });
+        const el = document.getElementById("discover-status");
+        el.classList.remove("hidden");
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Discover running — check Dashboard for logs.</span>`;
+        toast("Discover started");
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    async function loadParamRef() {
+      const schema = await api("/api/jobspy/schema");
+      document.getElementById("param-ref-body").innerHTML = schema.scrape_params.map((p) =>
+        `<tr class="border-t border-[var(--ap-border)]"><td class="px-3 py-2 font-mono text-xs">${esc(p.key)}</td><td class="px-3 py-2 text-xs text-[var(--ap-text-muted)]">${esc(p.source)}</td><td class="px-3 py-2 text-xs">${esc(p.desc)}</td></tr>`
+      ).join("");
+    }
+
+    renderForm();
+
+    let loadedSearches = {};
+
+    document.getElementById("btn-save").onclick = () => saveConfig().catch((e) => toast(e.message, "error"));
+    document.getElementById("btn-save-bottom").onclick = () => saveConfig().catch((e) => toast(e.message, "error"));
+    document.getElementById("btn-run-discover").onclick = () => runDiscover();
+    document.getElementById("btn-toggle-ref").onclick = () => {
+      const el = document.getElementById("param-ref");
+      const btn = document.getElementById("btn-toggle-ref");
+      const show = el.classList.toggle("hidden");
+      btn.textContent = show ? "Show" : "Hide";
+    };
+
+    api("/api/searches").then((r) => {
+      loadedSearches = r.searches || {};
+      loadIntoForm(loadedSearches);
+    }).catch((e) => toast(e.message, "error"));
+    loadParamRef();
+  </script>
+</body>
+</html>

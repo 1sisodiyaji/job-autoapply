@@ -6,102 +6,206 @@
   <title>Dashboard — ApplyPilot</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: "class" };</script>
+  <link rel="stylesheet" href="/static/css/app.css">
 </head>
-<body class="min-h-full bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
+<body class="min-h-full ap-page-bg">
 
   <div id="app-shell"></div>
 
-  <div id="app-content" class="min-h-screen pt-14 pb-[4.5rem] md:pb-0 md:ml-56 transition-[margin] duration-200 ease-in-out">
-    <main class="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8 space-y-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 class="text-2xl sm:text-3xl font-bold">Dashboard</h1>
-          <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Click refresh to update stats, logs, and status</p>
-        </div>
-        <button type="button" id="btn-refresh-all" title="Refresh all data"
-          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 text-sm font-medium shrink-0">
-          <span id="refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
-        </button>
-      </div>
+  <div id="app-content" class="min-h-screen pt-16">
+    <main class="ap-main">
 
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="stats-grid">
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Total</div><div class="text-2xl font-bold mt-1" id="s-total">—</div></div>
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Scored</div><div class="text-2xl font-bold mt-1" id="s-scored">—</div></div>
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Tailored</div><div class="text-2xl font-bold mt-1" id="s-tailored">—</div></div>
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"><div class="text-xs text-gray-500 uppercase">Ready</div><div class="text-2xl font-bold mt-1" id="s-ready">—</div></div>
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 col-span-2 sm:col-span-1"><div class="text-xs text-gray-500 uppercase">Applied</div><div class="text-2xl font-bold mt-1" id="s-applied">—</div></div>
-      </div>
-
-      <div id="resume-mode-card" class="rounded-xl border p-4 border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/30">
-        <p class="text-sm" id="resume-mode-label">Loading resume mode...</p>
-        <a href="/setup" class="inline-block mt-2 text-sm text-blue-600 dark:text-blue-400 hover:underline">Change in Setup →</a>
-      </div>
-
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-        <h2 class="font-semibold text-lg mb-2">Run Pipeline</h2>
-        <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Turn on <strong>Use My CV</strong> in Setup to skip AI tailoring.</p>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-xl mb-4">
-          <div><label class="text-xs font-medium text-gray-500">Min Score</label><input type="number" id="min-score" value="7" min="1" max="10" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"></div>
-          <div><label class="text-xs font-medium text-gray-500">Workers</label><input type="number" id="workers" value="1" min="1" max="8" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"></div>
-          <div><label class="text-xs font-medium text-gray-500">Validation</label><select id="validation" class="mt-1 w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm"><option value="normal">Normal</option><option value="lenient" selected>Lenient</option><option value="strict">Strict</option></select></div>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button id="btn-run-process" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Process DB Jobs</button>
-          <button id="btn-run-all" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-sm font-medium">Full Pipeline</button>
-          <button id="btn-run-discover" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-sm font-medium">Discover Only</button>
-        </div>
-        <p id="pipeline-status" class="mt-3 text-sm text-gray-500 dark:text-gray-400"></p>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-          <h2 class="font-semibold mb-3">Assign My CV</h2>
-          <button id="btn-assign-cv" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Assign CV to Ready Jobs</button>
-          <p id="assign-status" class="mt-2 text-sm text-gray-500"></p>
-        </div>
-        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-          <h2 class="font-semibold mb-3">Auto Apply <span class="text-gray-400 font-normal">(<span id="apply-queue">—</span> ready)</span></h2>
-          <button id="btn-apply-all" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">Apply All Ready</button>
-          <p id="apply-status" class="mt-2 text-sm text-gray-500"></p>
-        </div>
-      </div>
-
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="font-semibold">Pipeline Logs <span id="log-count" class="text-gray-400 font-normal text-sm"></span></h2>
-          <div class="flex items-center gap-2">
-            <button type="button" id="btn-refresh-logs" title="Refresh logs"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 font-medium">
-              <span id="logs-refresh-icon" class="inline-flex" aria-hidden="true"></span>
-              Refresh
-            </button>
-            <button type="button" id="btn-clear-logs" class="px-3 py-1.5 text-xs rounded-lg bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 font-medium">Clear</button>
+      <header class="ap-page-hero">
+        <div class="ap-page-hero-main">
+          <div class="ap-page-hero-icon ap-stat-icon--total" id="page-icon" aria-hidden="true"></div>
+          <div class="ap-page-header">
+            <h1 class="ap-page-title">Dashboard</h1>
+            <p class="ap-page-desc">JobSpy discovers roles for your profile, scores them, and builds tailored resume PDFs every 5 hours.</p>
           </div>
         </div>
-        <div id="log-viewer" class="h-48 overflow-y-auto rounded-lg bg-gray-950 text-gray-100 p-3 font-mono text-xs">Waiting for pipeline...</div>
+        <div class="ap-page-hero-actions">
+          <button type="button" id="btn-refresh-all" class="ap-btn ap-btn-secondary shrink-0">
+            <span id="refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
+          </button>
+        </div>
+      </header>
+
+      <!-- Stats -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="stats-grid">
+        <div class="ap-stat">
+          <div class="ap-stat-icon ap-stat-icon--total" id="stat-icon-total"></div>
+          <div class="ap-stat-label">Total Jobs</div>
+          <div class="ap-stat-value" id="s-total">—</div>
+        </div>
+        <div class="ap-stat">
+          <div class="ap-stat-icon ap-stat-icon--scored" id="stat-icon-scored"></div>
+          <div class="ap-stat-label">Scored</div>
+          <div class="ap-stat-value" id="s-scored">—</div>
+        </div>
+        <div class="ap-stat">
+          <div class="ap-stat-icon ap-stat-icon--tailored" id="stat-icon-tailored"></div>
+          <div class="ap-stat-label">Tailored</div>
+          <div class="ap-stat-value" id="s-tailored">—</div>
+        </div>
+        <div class="ap-stat">
+          <div class="ap-stat-icon ap-stat-icon--ready" id="stat-icon-ready"></div>
+          <div class="ap-stat-label">PDF Ready</div>
+          <div class="ap-stat-value" id="s-pdf">—</div>
+        </div>
+        <div class="ap-stat col-span-2 sm:col-span-1 hidden" id="stat-applied-wrap">
+          <div class="ap-stat-icon ap-stat-icon--applied" id="stat-icon-applied"></div>
+          <div class="ap-stat-label">Applied</div>
+          <div class="ap-stat-value" id="s-applied">—</div>
+        </div>
       </div>
 
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden">
-        <h2 class="font-semibold p-5 pb-0">Recent Jobs <span id="recent-count" class="text-gray-400 font-normal text-sm"></span></h2>
-        <div class="overflow-x-auto mt-3">
-          <table class="w-full text-sm">
-            <thead class="bg-gray-50 dark:bg-gray-800/50 text-left text-xs uppercase text-gray-500">
-              <tr><th class="px-4 py-2">Title</th><th class="px-4 py-2 hidden sm:table-cell">Site</th><th class="px-4 py-2 hidden md:table-cell">Location</th><th class="px-4 py-2">Score</th><th class="px-4 py-2">Action</th></tr>
+      <!-- Resume mode -->
+      <div id="resume-mode-card" class="ap-banner ap-banner-info">
+        <p class="text-sm" id="resume-mode-label">Loading resume mode...</p>
+        <a href="/setup" class="inline-block mt-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline">Change in Setup →</a>
+      </div>
+
+      <!-- Pipeline -->
+      <section class="ap-card">
+        <div class="ap-card-header">
+          <h2 class="ap-card-title">Run Pipeline</h2>
+          <p class="ap-card-subtitle">Discover via JobSpy → enrich → score → AI tailor → PDF (no auto-apply)</p>
+        </div>
+        <div class="ap-card-body">
+          <div class="ap-pipeline-steps">
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">1</span> Discover</span>
+            <span class="text-[var(--ap-text-muted)]">→</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">2</span> Enrich &amp; Score</span>
+            <span class="text-[var(--ap-text-muted)]">→</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">3</span> Tailor</span>
+            <span class="text-[var(--ap-text-muted)]">→</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">4</span> PDF</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-xl mb-5">
+            <div class="ap-field-group">
+              <label class="ap-label" for="min-score">Min Score</label>
+              <input type="number" id="min-score" value="7" min="1" max="10" class="ap-input">
+            </div>
+            <div class="ap-field-group">
+              <label class="ap-label" for="workers">Workers</label>
+              <input type="number" id="workers" value="1" min="1" max="8" class="ap-input">
+            </div>
+            <div class="ap-field-group">
+              <label class="ap-label" for="validation">Validation</label>
+              <select id="validation" class="ap-select">
+                <option value="normal">Normal</option>
+                <option value="lenient" selected>Lenient</option>
+                <option value="strict">Strict</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-run-process" class="ap-btn ap-btn-primary">Score &amp; Process</button>
+            <button id="btn-run-all" class="ap-btn ap-btn-secondary">Full Pipeline</button>
+            <button id="btn-run-discover" class="ap-btn ap-btn-secondary">Discover Only</button>
+            <a href="/jobspy" class="ap-btn ap-btn-secondary">JobSpy Settings</a>
+          </div>
+          <p id="pipeline-status" class="mt-4 text-sm text-[var(--ap-text-muted)]"></p>
+        </div>
+      </section>
+
+      <!-- Scheduler -->
+      <section class="ap-card" id="schedule-card">
+        <div class="ap-card-body">
+          <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+            <div>
+              <h2 class="ap-card-title mb-1">Scheduled Scraping</h2>
+              <p class="ap-card-subtitle">While the server runs, fetches 50 jobs every 5 hours (clears DB first), scores, tailors, and saves PDFs locally.</p>
+            </div>
+            <button id="btn-schedule-run" type="button" class="ap-btn ap-btn-primary shrink-0">Run Now</button>
+          </div>
+          <p id="schedule-status" class="text-sm text-[var(--ap-text-muted)]">Loading schedule...</p>
+        </div>
+      </section>
+
+      <!-- Actions row -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 hidden" id="legacy-actions-row">
+        <section class="ap-card" id="assign-cv-card">
+          <div class="ap-card-body">
+            <h2 class="ap-card-title mb-1">Assign My CV</h2>
+            <p class="ap-card-subtitle mb-4">Use your saved resume for all eligible jobs — no AI tailoring.</p>
+            <button id="btn-assign-cv" class="ap-btn ap-btn-primary">Assign CV to Ready Jobs</button>
+            <p id="assign-status" class="mt-3 text-sm text-[var(--ap-text-muted)]"></p>
+          </div>
+        </section>
+        <section class="ap-card" id="auto-apply-card">
+          <div class="ap-card-body">
+            <h2 class="ap-card-title mb-1">Auto Apply <span class="text-[var(--ap-text-muted)] font-normal">(<span id="apply-queue">—</span> ready)</span></h2>
+            <p class="ap-card-subtitle mb-4">Submit applications to every job with a tailored resume.</p>
+            <button id="btn-apply-all" class="ap-btn ap-btn-success">Apply All Ready</button>
+            <p id="apply-status" class="mt-3 text-sm text-[var(--ap-text-muted)]"></p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Logs -->
+      <section class="ap-card">
+        <div class="ap-card-header flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="ap-card-title">Pipeline Logs <span id="log-count" class="text-[var(--ap-text-muted)] font-normal text-sm"></span></h2>
+          </div>
+          <div class="flex items-center gap-2 pb-3">
+            <button type="button" id="btn-refresh-logs" class="ap-btn ap-btn-secondary text-xs py-2">
+              <span id="logs-refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
+            </button>
+            <button type="button" id="btn-clear-logs" class="ap-btn ap-btn-secondary text-xs py-2">Clear</button>
+          </div>
+        </div>
+        <div class="ap-card-body pt-0">
+          <div class="ap-log-panel" id="log-panel">
+            <div id="log-viewer" class="ap-log-viewer overflow-y-auto p-4 text-gray-300">Waiting for pipeline...</div>
+            <div class="ap-log-resize-handle" id="log-resize-handle" role="separator" aria-label="Drag to resize logs" title="Drag to resize">
+              <span class="ap-log-resize-grip"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Recent jobs -->
+      <section class="ap-card overflow-hidden">
+        <div class="ap-card-header flex items-center justify-between">
+          <h2 class="ap-card-title">Recent Jobs <span id="recent-count" class="text-[var(--ap-text-muted)] font-normal text-sm"></span></h2>
+          <a href="/jobs" class="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline pb-3">View all →</a>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="ap-table w-full text-sm">
+            <thead>
+              <tr>
+                <th class="px-4 py-3 text-left">Title</th>
+                <th class="px-4 py-3 text-left hidden sm:table-cell">Site</th>
+                <th class="px-4 py-3 text-left hidden md:table-cell">Location</th>
+                <th class="px-4 py-3 text-left">Score</th>
+                <th class="px-4 py-3 text-left">Resume</th>
+                <th class="px-4 py-3 text-left">Action</th>
+              </tr>
             </thead>
-            <tbody id="recent-jobs-body" class="divide-y divide-gray-100 dark:divide-gray-800"></tbody>
+            <tbody id="recent-jobs-body" class="divide-y divide-[var(--ap-border)]"></tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-        <h2 class="font-semibold mb-1">System Health</h2>
-        <p class="text-sm text-gray-500 mb-4">Tier <strong id="tier">—</strong></p>
-        <ul id="health-list" class="space-y-2 text-sm"></ul>
-        <div class="flex flex-wrap gap-2 mt-4">
-          <a href="/setup" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-sm font-medium">Setup</a>
-          <a href="/jobs" class="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium">View Jobs</a>
+      <!-- Health -->
+      <section class="ap-card">
+        <div class="ap-card-body">
+          <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+            <div>
+              <h2 class="ap-card-title">System Health</h2>
+              <p class="ap-card-subtitle">Tier <strong id="tier">—</strong> — components needed for full auto-apply</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <a href="/setup" class="ap-btn ap-btn-secondary">Setup</a>
+              <a href="/jobspy" class="ap-btn ap-btn-secondary">JobSpy</a>
+              <a href="/jobs" class="ap-btn ap-btn-primary">View Jobs</a>
+            </div>
+          </div>
+          <ul id="health-list" class="space-y-2.5 text-sm"></ul>
         </div>
-      </div>
+      </section>
     </main>
   </div>
 
@@ -110,19 +214,51 @@
   <script src="/static/js/layout.js"></script>
   <script>
     mountShell("dashboard");
+    initLogResize();
+    initPageIcon("dashboard", "total");
     document.getElementById("refresh-icon").innerHTML = icon("refresh", "w-4 h-4");
     document.getElementById("logs-refresh-icon").innerHTML = icon("refresh", "w-3.5 h-3.5");
+    document.getElementById("stat-icon-total").innerHTML = icon("jobs", "w-5 h-5");
+    document.getElementById("stat-icon-scored").innerHTML = icon("star", "w-5 h-5");
+    document.getElementById("stat-icon-tailored").innerHTML = icon("document", "w-5 h-5");
+    document.getElementById("stat-icon-ready").innerHTML = icon("clipboard", "w-5 h-5");
+    document.getElementById("stat-icon-applied").innerHTML = icon("check", "w-5 h-5");
 
-    const btnCls = "px-3 py-1 rounded-md text-xs font-medium";
+    const btnCls = "inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold";
     let useBaseResume = false;
+    let applyModel = "haiku";
+    let autoApplyEnabled = false;
+
+    async function loadFeatures() {
+      try {
+        const f = await api("/api/features");
+        autoApplyEnabled = !!f.auto_apply_enabled;
+        document.getElementById("legacy-actions-row")?.classList.toggle("hidden", !autoApplyEnabled);
+        document.getElementById("stat-applied-wrap")?.classList.toggle("hidden", !autoApplyEnabled);
+      } catch (e) { /* defaults */ }
+    }
+
+    async function loadApplyModel() {
+      try {
+        const s = await api("/api/settings");
+        const v = s.values || {};
+        if (v.USE_CLAUDE_OLLAMA === "1") {
+          applyModel = v.CLAUDE_OLLAMA_MODEL || v.LLM_MODEL || "qwen3-coder:480b-cloud";
+        } else {
+          applyModel = v.CLAUDE_APPLY_MODEL || "haiku";
+        }
+      } catch (e) { /* keep default */ }
+    }
 
     async function loadStats() {
       const s = await api("/api/stats");
       document.getElementById("s-total").textContent = s.total;
       document.getElementById("s-scored").textContent = s.scored;
       document.getElementById("s-tailored").textContent = s.tailored;
-      document.getElementById("s-ready").textContent = s.ready_to_apply;
-      document.getElementById("s-applied").textContent = s.applied;
+      document.getElementById("s-pdf").textContent = s.pdf_ready ?? 0;
+      if (autoApplyEnabled) {
+        document.getElementById("s-applied").textContent = s.applied;
+      }
     }
 
     async function loadHealth() {
@@ -130,7 +266,11 @@
       document.getElementById("tier").textContent = h.tier;
       document.getElementById("health-list").innerHTML = h.checks.map((c) => {
         const dot = c.status === "ok" ? "bg-emerald-500" : c.status === "warn" ? "bg-amber-500" : "bg-red-500";
-        return `<li class="flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span><strong class="shrink-0">${esc(c.name)}</strong><span class="ml-auto text-xs text-gray-500 truncate">${esc(c.note)}</span></li>`;
+        return `<li class="flex items-center gap-3 py-1.5 px-3 rounded-lg bg-[var(--ap-accent-soft)]/50">
+          <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
+          <strong class="shrink-0 min-w-[8rem]">${esc(c.name)}</strong>
+          <span class="ml-auto text-xs text-[var(--ap-text-muted)] truncate">${esc(c.note)}</span>
+        </li>`;
       }).join("");
     }
 
@@ -140,11 +280,11 @@
       const card = document.getElementById("resume-mode-card");
       const label = document.getElementById("resume-mode-label");
       if (useBaseResume) {
-        card.className = "rounded-xl border p-4 border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30";
+        card.className = "ap-banner ap-banner-success";
         label.innerHTML = "<strong>Use My CV is ON</strong> — same resume for every job.";
       } else {
-        card.className = "rounded-xl border p-4 border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30";
-        label.innerHTML = "<strong>AI tailoring is ON</strong> — toggle <strong>Use My CV</strong> in <a href='/setup' class='underline'>Setup</a>.";
+        card.className = "ap-banner ap-banner-warning";
+        label.innerHTML = "<strong>AI tailoring is ON</strong> — toggle <strong>Use My CV</strong> in <a href='/setup' class='underline font-medium'>Setup</a>.";
       }
     }
 
@@ -153,18 +293,22 @@
       document.getElementById("recent-count").textContent = `(${data.count})`;
       const tbody = document.getElementById("recent-jobs-body");
       if (!data.jobs.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">No jobs yet.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-[var(--ap-text-muted)]">No jobs yet — scheduler will fetch listings, or click Run Now.</td></tr>';
         return;
       }
       tbody.innerHTML = data.jobs.map((j) => {
         const link = esc(j.application_url || j.url);
         const applied = j.apply_status === "applied" || j.applied_at;
-        return `<tr class="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-          <td class="px-4 py-2 max-w-[200px] truncate">${esc(j.title || "Untitled")}</td>
-          <td class="px-4 py-2 hidden sm:table-cell">${esc(j.site || "—")}</td>
-          <td class="px-4 py-2 hidden md:table-cell truncate max-w-[120px]">${esc(j.location || "—")}</td>
-          <td class="px-4 py-2"><span class="px-2 py-0.5 rounded text-xs font-medium ${scoreClass(j.fit_score)}">${j.fit_score ?? "—"}</span></td>
-          <td class="px-4 py-2">${!applied ? `<a href="${link}" target="_blank" class="${btnCls} bg-blue-600 text-white">Apply</a>` : `<span class="text-emerald-600 text-xs">applied</span>`}</td>
+        const pdfUrl = j.tailored_resume_pdf
+          ? `/api/jobs/resume-pdf?url=${encodeURIComponent(j.url)}`
+          : null;
+        return `<tr>
+          <td class="px-4 py-3 max-w-[220px] truncate font-medium">${esc(j.title || "Untitled")}</td>
+          <td class="px-4 py-3 hidden sm:table-cell text-[var(--ap-text-muted)]">${esc(j.site || "—")}</td>
+          <td class="px-4 py-3 hidden md:table-cell truncate max-w-[140px] text-[var(--ap-text-muted)]">${esc(j.location || "—")}</td>
+          <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-md text-xs font-semibold ${scoreClass(j.fit_score)}">${j.fit_score ?? "—"}</span></td>
+          <td class="px-4 py-3">${pdfUrl ? `<a href="${pdfUrl}" target="_blank" class="${btnCls} bg-violet-600 text-white hover:bg-violet-700">PDF</a>` : `<span class="text-xs text-[var(--ap-text-muted)]">—</span>`}</td>
+          <td class="px-4 py-3">${!applied ? `<a href="${link}" target="_blank" class="${btnCls} bg-blue-600 text-white hover:bg-blue-700">Job</a>` : `<span class="text-emerald-600 dark:text-emerald-400 text-xs font-semibold">Applied</span>`}</td>
         </tr>`;
       }).join("");
     }
@@ -175,8 +319,8 @@
       const viewer = document.getElementById("log-viewer");
       if (!data.logs.length) { viewer.textContent = "No logs yet."; return; }
       viewer.innerHTML = data.logs.map((ln) => {
-        const c = ln.level === "ERROR" ? "text-red-400" : ln.level === "WARNING" ? "text-amber-400" : "text-gray-300";
-        return `<div class="${c}">[${esc(ln.level)}] ${esc(ln.message)}</div>`;
+        const c = ln.level === "ERROR" ? "text-red-400" : ln.level === "WARNING" ? "text-amber-400" : "text-gray-400";
+        return `<div class="${c}"><span class="text-gray-600">[${esc(ln.level)}]</span> ${esc(ln.message)}</div>`;
       }).join("");
       viewer.scrollTop = viewer.scrollHeight;
     }
@@ -195,26 +339,55 @@
         btn.disabled = true;
       } else {
         btn.disabled = false;
-        if (st.error) { el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`; loadStats(); loadApplyQueue(); }
+        if (st.error) { el.innerHTML = `<span class="text-red-600 dark:text-red-400">${esc(st.error)}</span>`; loadStats(); loadApplyQueue(); }
         else if (st.success) { el.textContent = "Done."; loadStats(); loadApplyQueue(); loadRecentJobs(); }
         else el.textContent = "";
       }
+    }
+
+    async function loadScheduleStatus() {
+      const st = await api("/api/schedule/status");
+      const el = document.getElementById("schedule-status");
+      const btn = document.getElementById("btn-schedule-run");
+      if (!st.configured_enabled) {
+        el.textContent = "Scheduler disabled — set SCHEDULE_ENABLED=1 in Setup.";
+        btn.disabled = true;
+        return;
+      }
+      const parts = [];
+      if (st.running) {
+        parts.push(`Running now… (${(st.stages || []).join(" → ")})`);
+        btn.disabled = true;
+      } else {
+        btn.disabled = false;
+        if (st.last_run_at) parts.push(`Last run: ${new Date(st.last_run_at).toLocaleString()} (${st.last_status || "—"})`);
+        if (st.next_run_at) parts.push(`Next run: ${new Date(st.next_run_at).toLocaleString()}`);
+        if (st.run_count != null) parts.push(`Runs: ${st.run_count}`);
+        if (st.last_error) parts.push(`Error: ${st.last_error}`);
+      }
+      el.textContent = parts.join(" · ") || "Waiting for first scheduled run…";
+      return st;
     }
 
     async function loadPipelineStatus() {
       const st = await api("/api/pipeline/status");
       const el = document.getElementById("pipeline-status");
       const btns = ["btn-run-all","btn-run-discover","btn-run-process"].map((id) => document.getElementById(id));
-      if (st.running) {
-        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Running...</span>`;
-        btns.forEach((b) => b.disabled = true);
+      const scheduleBtn = document.getElementById("btn-schedule-run");
+      const busy = st.running || st.any_pipeline_active;
+      if (busy) {
+        const who = st.running ? "manual" : (st.pipeline_holder || "scheduled");
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Pipeline running (${esc(who)})…</span>`;
+        btns.forEach((b) => { if (b) b.disabled = true; });
+        if (scheduleBtn && who !== "web") scheduleBtn.disabled = true;
         loadLogs(); loadRecentJobs();
       } else {
-        btns.forEach((b) => b.disabled = false);
-        if (st.error) el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`;
+        btns.forEach((b) => { if (b) b.disabled = false; });
+        if (st.error) el.innerHTML = `<span class="text-red-600 dark:text-red-400">${esc(st.error)}</span>`;
         else if (st.elapsed != null) { el.textContent = `Finished in ${st.elapsed.toFixed(1)}s`; loadStats(); loadRecentJobs(); loadApplyQueue(); }
         else el.textContent = "";
       }
+      return st;
     }
 
     async function runPipeline(stages) {
@@ -230,25 +403,19 @@
 
     async function refreshAll() {
       const btn = document.getElementById("btn-refresh-all");
-      const icon = document.getElementById("refresh-icon");
+      const iconEl = document.getElementById("refresh-icon");
       btn.disabled = true;
-      icon.querySelector("svg")?.classList.add("animate-spin");
+      iconEl.querySelector("svg")?.classList.add("animate-spin");
       try {
         await Promise.all([
-          loadStats(),
-          loadHealth(),
-          loadResumeMode(),
-          loadRecentJobs(),
-          loadLogs(),
-          loadApplyQueue(),
-          loadPipelineStatus(),
-          loadApplyStatus(),
+          loadFeatures(), loadStats(), loadHealth(), loadResumeMode(), loadApplyModel(),
+          loadRecentJobs(), loadLogs(), loadApplyQueue(),
+          loadPipelineStatus(), loadApplyStatus(), loadScheduleStatus(),
         ]);
-      } catch (e) {
-        toast(e.message, "error");
-      } finally {
+      } catch (e) { toast(e.message, "error"); }
+      finally {
         btn.disabled = false;
-        icon.querySelector("svg")?.classList.remove("animate-spin");
+        iconEl.querySelector("svg")?.classList.remove("animate-spin");
       }
     }
 
@@ -259,16 +426,33 @@
         toast(`CV assigned to ${r.assigned} jobs`); loadStats(); loadApplyQueue();
       } catch (e) { toast(e.message, "error"); }
     };
-    document.getElementById("btn-run-process").onclick = () => runPipeline(useBaseResume ? ["enrich","score","tailor"] : ["enrich","score","tailor","cover","pdf"]);
-    document.getElementById("btn-run-all").onclick = () => runPipeline(["all"]);
+    document.getElementById("btn-run-process").onclick = async () => {
+      const processStages = useBaseResume ? ["enrich", "score", "tailor", "pdf"] : ["enrich", "score", "tailor", "pdf"];
+      try {
+        const stats = await api("/api/stats");
+        if (!stats.total) {
+          toast("No jobs in database — starting with Discover first");
+          return runPipeline(["discover", ...processStages]);
+        }
+      } catch (e) { /* fall through */ }
+      runPipeline(processStages);
+    };
+    document.getElementById("btn-run-all").onclick = () => runPipeline(["discover", "enrich", "score", "tailor", "pdf"]);
     document.getElementById("btn-run-discover").onclick = () => runPipeline(["discover"]);
+    document.getElementById("btn-schedule-run").onclick = async () => {
+      try {
+        await api("/api/schedule/run-now", { method: "POST" });
+        toast("Scheduled pipeline started");
+        await refreshAll();
+      } catch (e) { toast(e.message, "error"); }
+    };
     document.getElementById("btn-apply-all").onclick = async () => {
       const minScore = +document.getElementById("min-score").value;
       const q = await api(`/api/apply/queue?min_score=${minScore}`);
       if (!q.count) { toast("No jobs ready", "error"); return; }
       if (!confirm(`Apply to ${q.count} job(s)?`)) return;
       try {
-        await api("/api/apply/all", { method: "POST", body: JSON.stringify({ min_score: minScore, dry_run: false, model: "haiku", workers: 1 }) });
+        await api("/api/apply/all", { method: "POST", body: JSON.stringify({ min_score: minScore, dry_run: false, model: applyModel, workers: 1 }) });
         toast("Apply started");
         await refreshAll();
       } catch (e) { toast(e.message, "error"); }
@@ -277,19 +461,13 @@
     document.getElementById("btn-refresh-logs").onclick = async () => {
       const btn = document.getElementById("btn-refresh-logs");
       const iconEl = document.getElementById("logs-refresh-icon").querySelector("svg");
-      btn.disabled = true;
-      iconEl?.classList.add("animate-spin");
-      try {
-        await loadLogs();
-      } catch (e) {
-        toast(e.message, "error");
-      } finally {
-        btn.disabled = false;
-        iconEl?.classList.remove("animate-spin");
-      }
+      btn.disabled = true; iconEl?.classList.add("animate-spin");
+      try { await loadLogs(); } catch (e) { toast(e.message, "error"); }
+      finally { btn.disabled = false; iconEl?.classList.remove("animate-spin"); }
     };
     document.getElementById("btn-clear-logs").onclick = async () => { await api("/api/logs/clear", { method: "POST" }); loadLogs(); };
     document.getElementById("btn-refresh-all").onclick = refreshAll;
+    window.addEventListener("ap:apply-started", refreshAll);
 
     refreshAll();
   </script>

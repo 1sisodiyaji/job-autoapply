@@ -83,7 +83,21 @@ def _detect_provider() -> tuple[str, str, str]:
 # ---------------------------------------------------------------------------
 
 _MAX_RETRIES = 5
-_TIMEOUT = 120  # seconds
+_DEFAULT_CLOUD_TIMEOUT = 120  # seconds
+_DEFAULT_LOCAL_TIMEOUT = 300  # seconds — CPU-only Ollama can be slow
+
+
+def _resolve_timeout() -> float:
+    """Return LLM HTTP timeout in seconds (env: LLM_TIMEOUT)."""
+    raw = os.environ.get("LLM_TIMEOUT", "").strip()
+    if raw:
+        return float(raw)
+
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    local_url = os.environ.get("LLM_URL", "").strip()
+    if provider in ("ollama", "local") or "11434" in local_url:
+        return _DEFAULT_LOCAL_TIMEOUT
+    return _DEFAULT_CLOUD_TIMEOUT
 
 # Base wait on first 429/503 (doubles each retry, caps at 60s).
 # Gemini free tier is 15 RPM = 4s minimum between requests; 10s gives headroom.
@@ -107,7 +121,7 @@ class LLMClient:
         self.base_url = base_url
         self.model = model
         self.api_key = api_key
-        self._client = httpx.Client(timeout=_TIMEOUT)
+        self._client = httpx.Client(timeout=_resolve_timeout())
         # True once we've confirmed the native Gemini API works for this model
         self._use_native_gemini: bool = False
         self._is_gemini: bool = base_url.startswith(_GEMINI_COMPAT_BASE)
@@ -261,11 +275,26 @@ class LLMClient:
                     else:
                         wait = min(_RATE_LIMIT_BASE_WAIT * (2 ** attempt), 60)
 
+                    if "11434" in self.base_url or os.environ.get("LLM_PROVIDER", "").lower() in ("ollama", "local"):
+                        rate_tip = (
+                            "Ollama rate limit — if using a *-cloud model, cloud session limits apply; "
+                            "try a fully local model (e.g. qwen2.5:7b) or increase LLM_DELAY_SECONDS."
+                        )
+                    elif self._is_gemini:
+                        rate_tip = (
+                            "Gemini free tier ≈ 15 RPM — increase LLM_DELAY_SECONDS or use a paid tier."
+                        )
+                    else:
+                        rate_tip = "Consider increasing LLM_DELAY_SECONDS or switching provider."
+
                     log.warning(
-                        "LLM rate limited (HTTP %s). Waiting %ds before retry %d/%d. "
-                        "Tip: Gemini free tier = 15 RPM. Consider a paid account "
-                        "or switching to a local model.",
-                        resp.status_code, wait, attempt + 1, _MAX_RETRIES,
+                        "LLM rate limited (HTTP %s via %s). Waiting %ds before retry %d/%d. %s",
+                        resp.status_code,
+                        self.base_url,
+                        wait,
+                        attempt + 1,
+                        _MAX_RETRIES,
+                        rate_tip,
                     )
                     time.sleep(wait)
                     continue
@@ -304,14 +333,36 @@ class _GeminiCompatForbidden(Exception):
 # ---------------------------------------------------------------------------
 
 _instance: LLMClient | None = None
+_pending_reset = False
 
 
-def reset_client() -> None:
-    """Clear the cached LLM client (call after .env changes)."""
-    global _instance
+def reset_client(*, force: bool = False) -> bool:
+    """Clear the cached LLM client (call after .env changes).
+
+    When a pipeline is active, the reset is deferred until it finishes unless
+    force=True. Returns True if reset happened now, False if deferred.
+    """
+    global _instance, _pending_reset
+    if not force:
+        from applypilot.pipeline_guard import is_pipeline_active
+
+        if is_pipeline_active():
+            _pending_reset = True
+            log.info("LLM client reset deferred — pipeline active")
+            return False
+    _pending_reset = False
     if _instance is not None:
         _instance.close()
     _instance = None
+    return True
+
+
+def apply_pending_reset() -> None:
+    """Apply a deferred client reset after pipeline finishes."""
+    global _pending_reset
+    if _pending_reset:
+        log.info("Applying deferred LLM client reset")
+        reset_client(force=True)
 
 
 def get_client() -> LLMClient:

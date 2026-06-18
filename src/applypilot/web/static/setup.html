@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Setup — ApplyPilot</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = { darkMode: "class" };
-  </script>
+  <script>tailwind.config = { darkMode: "class" };</script>
+  <link rel="stylesheet" href="/static/css/app.css">
 </head>
-<body class="min-h-full bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100">
+<body class="min-h-full ap-page-bg">
 
   <div id="app-shell"></div>
 
-  <div id="app-content" class="min-h-screen pt-14 pb-[4.5rem] md:pb-0 md:ml-56 transition-[margin] duration-200 ease-in-out">
-    <main class="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8">
-      <div class="mb-6">
-        <h1 class="text-2xl sm:text-3xl font-bold">Setup</h1>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Profile, resume, search config, and API keys — saved as files in ~/.applypilot/</p>
-      </div>
+  <div id="app-content" class="min-h-screen pt-16">
+    <main class="ap-main">
+      <header class="ap-page-hero">
+        <div class="ap-page-hero-main">
+          <div class="ap-page-hero-icon ap-stat-icon--tailored" id="page-icon" aria-hidden="true"></div>
+          <div class="ap-page-header">
+            <h1 class="ap-page-title">Setup</h1>
+            <p class="ap-page-desc">Profile, resume, search config, and API keys — saved as files in ~/.applypilot/</p>
+          </div>
+        </div>
+      </header>
 
       <!-- Resume mode banner (always visible) -->
       <div id="resume-mode-banner" class="mb-6 p-4 rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-950/40">
@@ -40,7 +44,7 @@
         <button class="tab px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 text-white" data-tab="profile">Profile</button>
         <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="resume">Resume</button>
         <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="searches">Job Search</button>
-        <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="settings">API Keys</button>
+        <button class="tab px-4 py-2 text-sm font-medium rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800" data-tab="settings">LLM &amp; Settings</button>
       </div>
 
       <!-- Profile -->
@@ -83,6 +87,12 @@
       <!-- Searches -->
       <div class="tab-panel hidden space-y-6" id="panel-searches">
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
+          <h2 class="font-semibold mb-4">Discovery Sources</h2>
+          <p class="text-xs text-gray-500 mb-3">Choose which scrapers run during Discover. JobSpy = Indeed/LinkedIn niche search.</p>
+          <div class="flex flex-wrap gap-4 mb-4" id="form-discovery-sources"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-discovery-limits"></div>
+        </div>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h2 class="font-semibold mb-4">Search Defaults</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-search-defaults"></div>
         </div>
@@ -104,8 +114,18 @@
             <textarea id="search-exclude-titles" rows="4" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
           </div>
           <div class="mt-4">
-            <label class="block text-sm font-medium mb-1">Title must contain (optional)</label>
+            <label class="block text-sm font-medium mb-1">Title must contain (one per line, optional)</label>
             <textarea id="search-must-contain" rows="2" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
+          </div>
+          <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-4" id="form-search-filters-extra"></div>
+          <div class="mt-4">
+            <label class="block text-sm font-medium mb-1">Accept locations (one per line)</label>
+            <p class="text-xs text-gray-500 mb-1">Remote jobs always pass. Non-remote must match one of these.</p>
+            <textarea id="search-accept-locations" rows="3" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
+          </div>
+          <div class="mt-4">
+            <label class="block text-sm font-medium mb-1">Reject locations (one per line)</label>
+            <textarea id="search-reject-locations" rows="3" class="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm font-mono"></textarea>
           </div>
           <button id="btn-save-searches" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Search Config</button>
         </div>
@@ -115,7 +135,7 @@
       <div class="tab-panel hidden space-y-6" id="panel-settings">
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h2 class="font-semibold mb-2">LLM &amp; API Keys</h2>
-          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env — for Ollama Cloud use <code class="text-xs">ollama login</code> then models ending in <code class="text-xs">-cloud</code> (e.g. <code class="text-xs">qwen3-coder:480b-cloud</code>). Run <code class="text-xs">ollama pull &lt;model&gt;</code> once to register the model (no full download).</p>
           <div class="grid grid-cols-1 gap-4" id="form-settings"></div>
           <button id="btn-save-settings" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Settings</button>
         </div>
@@ -128,7 +148,9 @@
   <script src="/static/js/layout.js"></script>
   <script>
     mountShell("setup");
+    initPageIcon("setup", "tailored");
     let profileData = {};
+    let searchesData = {};
     const inputCls = "w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500";
 
     document.querySelectorAll(".tab").forEach((tab) => {
@@ -175,9 +197,9 @@
     async function saveBaseResumeToggle(enabled) {
       const data = await api("/api/settings");
       const values = { ...data.values, USE_BASE_RESUME: enabled ? "1" : "0" };
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+      const res = await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
       updateResumeModeUI(enabled);
-      toast(enabled ? "Use My CV is ON" : "AI tailoring is ON");
+      toast(res.llm_reset_deferred ? "Saved — LLM reloads after pipeline finishes" : (enabled ? "Use My CV is ON" : "AI tailoring is ON"));
     }
 
     document.getElementById("toggle-base-resume").onchange = async (e) => {
@@ -332,8 +354,22 @@
     };
 
     function searchesToForm(s) {
+      searchesData = s;
       const d = s.defaults || {};
       const f = s.filters || {};
+      const disc = s.discovery || {};
+      const sources = disc.sources || ["jobspy", "workday", "smartextract"];
+      const loc = s.location || {};
+
+      document.getElementById("form-discovery-sources").innerHTML = [
+        checkbox("sd-src-jobspy", "JobSpy (Indeed, LinkedIn, …)", sources.includes("jobspy")),
+        checkbox("sd-src-workday", "Workday company portals", sources.includes("workday")),
+        checkbox("sd-src-smartextract", "Smart extract (direct career sites)", sources.includes("smartextract")),
+      ].join("");
+      document.getElementById("form-discovery-limits").innerHTML = [
+        field("sd-max-jobs", "Max jobs to keep after scrape (0 = unlimited)", disc.max_jobs ?? ""),
+      ].join("");
+
       document.getElementById("form-search-defaults").innerHTML = [
         field("sd-location", "Default Location", d.location),
         field("sd-distance", "Distance (miles)", d.distance),
@@ -348,16 +384,34 @@
         field("sf-experience", "Your Experience (years)", f.experience_years ?? ""),
         checkbox("sf-skip-senior", "Skip Senior/Lead titles if < 5 yrs", f.skip_senior_titles !== false),
       ].join("");
+      document.getElementById("form-search-filters-extra").innerHTML = [
+        field("sf-max-years", "Max years required on posting", f.max_years_required ?? ""),
+        field("sf-exp-slack", "Experience slack (years above yours)", f.experience_slack_years ?? ""),
+      ].join("");
       document.getElementById("search-queries").value = (s.queries || []).map((q) => `${q.query} | ${q.tier}`).join("\n");
       document.getElementById("search-locations").value = (s.locations || []).map((l) => `${l.location} | ${l.remote}`).join("\n");
       document.getElementById("search-exclude-titles").value = (f.exclude_titles || s.exclude_titles || []).join("\n");
       document.getElementById("search-must-contain").value = (f.title_must_contain || []).join("\n");
+      document.getElementById("search-accept-locations").value = (loc.accept_patterns || s.location_accept || []).join("\n");
+      document.getElementById("search-reject-locations").value = (loc.reject_patterns || s.location_reject_non_remote || []).join("\n");
     }
 
     function formToSearches() {
       const parseLines = (text, fn) => text.split("\n").map(fn).filter(Boolean);
       const expRaw = document.getElementById("sf-experience").value.trim();
+      const maxYearsRaw = document.getElementById("sf-max-years").value.trim();
+      const slackRaw = document.getElementById("sf-exp-slack").value.trim();
+      const maxJobsRaw = document.getElementById("sd-max-jobs").value.trim();
+      const sources = [];
+      if (document.getElementById("sd-src-jobspy").checked) sources.push("jobspy");
+      if (document.getElementById("sd-src-workday").checked) sources.push("workday");
+      if (document.getElementById("sd-src-smartextract").checked) sources.push("smartextract");
+
+      const acceptPatterns = document.getElementById("search-accept-locations").value.split("\n").map((x) => x.trim()).filter(Boolean);
+      const rejectPatterns = document.getElementById("search-reject-locations").value.split("\n").map((x) => x.trim()).filter(Boolean);
+
       return {
+        ...searchesData,
         defaults: {
           location: document.getElementById("sd-location").value,
           distance: parseInt(document.getElementById("sd-distance").value, 10) || 0,
@@ -369,9 +423,19 @@
         },
         country: document.getElementById("sf-country").value || "usa",
         boards: splitComma(document.getElementById("sf-boards").value),
+        discovery: {
+          sources,
+          max_jobs: maxJobsRaw ? parseInt(maxJobsRaw, 10) : 0,
+        },
+        location: {
+          accept_patterns: acceptPatterns,
+          reject_patterns: rejectPatterns,
+        },
         filters: {
           experience_years: expRaw ? parseInt(expRaw, 10) : null,
           skip_senior_titles: document.getElementById("sf-skip-senior").checked,
+          max_years_required: maxYearsRaw ? parseInt(maxYearsRaw, 10) : null,
+          experience_slack_years: slackRaw ? parseInt(slackRaw, 10) : null,
           exclude_titles: document.getElementById("search-exclude-titles").value.split("\n").map((x) => x.trim()).filter(Boolean),
           title_must_contain: document.getElementById("search-must-contain").value.split("\n").map((x) => x.trim()).filter(Boolean),
         },
@@ -388,7 +452,9 @@
 
     document.getElementById("btn-save-searches").onclick = async () => {
       try {
-        await api("/api/searches", { method: "POST", body: JSON.stringify({ searches: formToSearches() }) });
+        const payload = formToSearches();
+        await api("/api/searches", { method: "POST", body: JSON.stringify({ searches: payload }) });
+        searchesData = payload;
         toast("Search config saved");
       } catch (e) { toast(e.message, "error"); }
     };
@@ -400,7 +466,12 @@
     const SETTING_KEYS = [
       ["LLM_PROVIDER", "LLM Provider (ollama | gemini | openai)"],
       ["LLM_URL", "Ollama URL"],
-      ["LLM_MODEL", "Model name"],
+      ["LLM_MODEL", "Model name (e.g. qwen3-coder:480b-cloud for Ollama Cloud)"],
+      ["LLM_TIMEOUT", "LLM timeout per request (seconds, e.g. 720)"],
+      ["LLM_DELAY_SECONDS", "Buffer between AI scores (seconds, e.g. 180)"],
+      ["USE_CLAUDE_OLLAMA", "Use Claude Code via Ollama (1 = yes, no subscription)"],
+      ["CLAUDE_OLLAMA_BASE_URL", "Ollama Anthropic API URL (no /v1 suffix)"],
+      ["CLAUDE_OLLAMA_MODEL", "Model for auto-apply (same cloud model as LLM_MODEL)"],
       ["GEMINI_API_KEY", "Gemini API Key"],
       ["OPENAI_API_KEY", "OpenAI API Key"],
       ["CAPSOLVER_API_KEY", "CapSolver API Key"],
@@ -418,8 +489,8 @@
       const values = { USE_BASE_RESUME: document.getElementById("toggle-base-resume").checked ? "1" : "0" };
       SETTING_KEYS.forEach(([key]) => { values[key] = document.getElementById(`env-${key}`).value; });
       try {
-        await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
-        toast("Settings saved");
+        const res = await api("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+        toast(res.llm_reset_deferred ? "Saved — LLM reloads after pipeline finishes" : "Settings saved");
         loadSettings();
       } catch (e) { toast(e.message, "error"); }
     };

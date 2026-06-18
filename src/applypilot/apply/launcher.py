@@ -55,10 +55,22 @@ _stop_event = threading.Event()
 _claude_procs: dict[int, subprocess.Popen] = {}
 _claude_lock = threading.Lock()
 
-# Register cleanup on exit
+# Register cleanup on exit (safe from any thread)
 atexit.register(cleanup_on_exit)
-if platform.system() != "Windows":
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+
+def _register_signal_handlers(sigint_handler) -> bool:
+    """Install signal handlers when running on the main thread (CLI only)."""
+    if platform.system() == "Windows":
+        return False
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    try:
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        signal.signal(signal.SIGINT, sigint_handler)
+    except ValueError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +352,13 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
     mcp_config_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
 
+    env = os.environ.copy()
+    env.pop("CLAUDECODE", None)
+    env.pop("CLAUDE_CODE_ENTRYPOINT", None)
+    if config.use_claude_ollama():
+        env.update(config.claude_ollama_env())
+        model = config.resolve_apply_model(model)
+
     # Build claude command (full path — bare "claude" fails Popen on Windows)
     claude_exe = _resolve_exe("claude")
     cmd = [
@@ -362,10 +381,6 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         "--output-format", "stream-json",
         "--verbose", "-",
     ]
-
-    env = os.environ.copy()
-    env.pop("CLAUDECODE", None)
-    env.pop("CLAUDE_CODE_ENTRYPOINT", None)
 
     worker_dir = reset_worker_dir(worker_id)
 
@@ -475,6 +490,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         job_log = config.LOG_DIR / f"claude_{ts}_w{worker_id}_{job.get('site', 'unknown')[:20]}.txt"
         job_log.write_text(output, encoding="utf-8")
+
+        if "not logged in" in output.lower() or "please run /login" in output.lower():
+            add_event(f"[W{worker_id}] LOGIN_ISSUE ({elapsed}s): run `claude login`")
+            update_state(worker_id, status="login_issue",
+                         last_action="Claude not logged in")
+            return "login_issue", duration_ms
 
         if stats:
             cost = stats.get("cost_usd", 0)
@@ -690,6 +711,7 @@ def main(limit: int = 1, target_url: str | None = None,
     global POLL_INTERVAL
     POLL_INTERVAL = poll_interval
     _stop_event.clear()
+    model = config.resolve_apply_model(model)
 
     config.ensure_dirs()
     console = Console()
@@ -732,10 +754,7 @@ def main(limit: int = 1, target_url: str | None = None,
             kill_all_chrome()
             raise KeyboardInterrupt
 
-    # signal.signal only works on the main thread (CLI). Web UI runs apply in a thread.
-    in_main_thread = threading.current_thread() is threading.main_thread()
-    if in_main_thread:
-        signal.signal(signal.SIGINT, _sigint_handler)
+    in_main_thread = _register_signal_handlers(_sigint_handler)
 
     try:
         live_ctx = (

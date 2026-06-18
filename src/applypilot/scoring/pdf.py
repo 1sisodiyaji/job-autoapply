@@ -342,8 +342,10 @@ def render_pdf(html: str, output_path: str) -> None:
     """
     from playwright.sync_api import sync_playwright
 
+    from applypilot.config import playwright_launch_kwargs
+
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(**playwright_launch_kwargs())
         page = browser.new_page()
         page.set_content(html, wait_until="networkidle")
         page.pdf(

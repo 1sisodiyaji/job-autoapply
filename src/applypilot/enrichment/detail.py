@@ -143,8 +143,10 @@ def resolve_wttj_urls(conn: sqlite3.Connection) -> int:
             except Exception:
                 pass
 
+    from applypilot.config import playwright_launch_kwargs
+
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(**playwright_launch_kwargs(headless=True))
         page = browser.new_page(user_agent=UA)
         page.on("response", capture_algolia)
         page.goto(
@@ -633,7 +635,9 @@ def scrape_site_batch(
 
     try:
         with sync_playwright() as p:
-            launch_opts: dict = {"headless": True}
+            from applypilot.config import playwright_launch_kwargs
+
+            launch_opts = playwright_launch_kwargs(headless=True)
             if _PROXY_CONFIG:
                 launch_opts["proxy"] = _PROXY_CONFIG["playwright"]
             browser = p.chromium.launch(**launch_opts)
