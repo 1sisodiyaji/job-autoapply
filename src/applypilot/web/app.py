@@ -81,13 +81,13 @@ class ApplyPayload(BaseModel):
     url: str
     min_score: int = 7
     dry_run: bool = False
-    model: str = "haiku"
+    model: str = ""
 
 
 class ApplyAllPayload(BaseModel):
     min_score: int = 7
     dry_run: bool = False
-    model: str = "haiku"
+    model: str = ""
     workers: int = 1
 
 
@@ -246,7 +246,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/llm/status")
     def api_llm_status() -> dict[str, Any]:
-        """Check which LLM is active and whether Ollama is reachable."""
+        """Check which LLM is active and whether the local Docker model is reachable."""
         import httpx
         from applypilot.llm import get_provider_info, reset_client
         from applypilot.pipeline_guard import is_pipeline_active
@@ -255,19 +255,26 @@ def create_app() -> FastAPI:
         if not is_pipeline_active():
             reset_client()
         info = get_provider_info()
-        result: dict[str, Any] = {"active": info, "ollama": {"reachable": False, "models": []}}
+        result: dict[str, Any] = {
+            "active": info,
+            "local_llm": {"reachable": False, "models": []},
+        }
 
-        if info["provider"] == "ollama":
-            ollama_base = info["base_url"].replace("/v1", "")
+        if info["provider"] in ("local", "docker-model"):
             try:
-                resp = httpx.get(f"{ollama_base}/api/tags", timeout=5.0)
+                resp = httpx.get(f"{info['base_url']}/models", timeout=5.0)
                 resp.raise_for_status()
-                tags = resp.json()
-                result["ollama"]["reachable"] = True
-                result["ollama"]["models"] = [m.get("name") for m in tags.get("models", [])]
-                result["ollama"]["model_ready"] = info["model"] in result["ollama"]["models"]
+                data = resp.json()
+                models = [m.get("id") for m in data.get("data", [])]
+                result["local_llm"]["reachable"] = True
+                result["local_llm"]["models"] = models
+                configured = info["model"]
+                result["local_llm"]["model_ready"] = any(
+                    configured in m or m.endswith(configured.split("/")[-1])
+                    for m in models
+                )
             except Exception as e:
-                result["ollama"]["error"] = str(e)
+                result["local_llm"]["error"] = str(e)
 
         return result
 
@@ -286,6 +293,8 @@ def create_app() -> FastAPI:
     @app.get("/api/features")
     def api_features() -> dict[str, Any]:
         from applypilot.config import (
+            autopilot_enabled,
+            autopilot_restart_when_done,
             schedule_clear_before_run,
             schedule_enabled,
             schedule_interval_hours,
@@ -296,6 +305,10 @@ def create_app() -> FastAPI:
 
         return {
             "auto_apply_enabled": auto_apply_enabled(),
+            "autopilot": {
+                "enabled": autopilot_enabled(),
+                "restart_when_done": autopilot_restart_when_done(),
+            },
             "schedule": {
                 **get_schedule_status(),
                 "configured_enabled": schedule_enabled(),
@@ -387,9 +400,8 @@ def create_app() -> FastAPI:
             PROFILE_PATH,
             RESUME_PATH,
             SEARCH_CONFIG_PATH,
-            claude_apply_model,
             get_chrome_path,
-            use_claude_ollama,
+            resolve_apply_model,
         )
 
         checks: list[dict[str, str]] = []
@@ -426,8 +438,10 @@ def create_app() -> FastAPI:
         try:
             info = get_provider_info()
             llm_ok = True
-            if info["provider"] == "ollama":
-                llm_note = f"Ollama — {info['model']} @ {info['base_url']}"
+            if info["provider"] == "docker-model":
+                llm_note = f"Docker Model Runner — {info['model']} @ {info['base_url']}"
+            elif info["provider"] == "local":
+                llm_note = f"Local LLM — {info['model']} @ {info['base_url']}"
             elif info["provider"] == "gemini":
                 llm_note = f"Gemini — {info['model']}"
             elif info["provider"] == "openai":
@@ -444,45 +458,28 @@ def create_app() -> FastAPI:
             "note": llm_note,
         })
 
-        claude = shutil.which("claude")
-        claude_ok = False
-        claude_note = claude or "needed for auto-apply"
-        if claude:
-            try:
-                import subprocess as _sp
-                r = _sp.run(
-                    [claude, "--version"],
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                )
-                claude_ok = r.returncode == 0
-                if claude_ok:
-                    claude_note = (r.stdout or r.stderr or "").strip() or claude
-                else:
-                    claude_note = f"found at {claude} but cannot run (restart server?)"
-            except OSError:
-                claude_note = f"found at {claude} but spawn failed — use full path (Windows)"
-        if use_claude_ollama() and claude_ok:
-            claude_note = f"{claude_note} via Ollama ({claude_apply_model()})"
+        npx = shutil.which("npx")
         checks.append({
-            "name": "Claude Code CLI",
-            "status": "ok" if claude_ok else "missing",
-            "note": claude_note,
+            "name": "Playwright MCP (npx)",
+            "status": "ok" if npx else "missing",
+            "note": npx or "Install Node.js for auto-apply",
         })
+
+        try:
+            apply_model = resolve_apply_model("")
+            checks.append({
+                "name": "Auto-apply LLM",
+                "status": "ok" if llm_ok else "missing",
+                "note": f"{apply_model} via {llm_note}" if llm_ok else llm_note,
+            })
+        except Exception:
+            pass
 
         try:
             chrome = get_chrome_path()
             checks.append({"name": "Chrome", "status": "ok", "note": chrome})
         except FileNotFoundError:
             checks.append({"name": "Chrome", "status": "missing", "note": "needed for auto-apply"})
-
-        npx = shutil.which("npx")
-        checks.append({
-            "name": "Node.js (npx)",
-            "status": "ok" if npx else "missing",
-            "note": npx or "needed for auto-apply",
-        })
 
         tier = get_tier()
         return {"tier": tier, "checks": checks, "resume": io.resume_status()}

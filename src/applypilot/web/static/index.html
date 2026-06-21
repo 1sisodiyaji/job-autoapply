@@ -226,7 +226,7 @@
 
     const btnCls = "inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold";
     let useBaseResume = false;
-    let applyModel = "haiku";
+    let applyModel = "ai/smollm2";
     let autoApplyEnabled = false;
 
     async function loadFeatures() {
@@ -239,15 +239,7 @@
     }
 
     async function loadApplyModel() {
-      try {
-        const s = await api("/api/settings");
-        const v = s.values || {};
-        if (v.USE_CLAUDE_OLLAMA === "1") {
-          applyModel = v.CLAUDE_OLLAMA_MODEL || v.LLM_MODEL || "qwen3-coder:480b-cloud";
-        } else {
-          applyModel = v.CLAUDE_APPLY_MODEL || "haiku";
-        }
-      } catch (e) { /* keep default */ }
+      applyModel = await getApplyModel();
     }
 
     async function loadStats() {

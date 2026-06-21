@@ -2,11 +2,11 @@
 Unified LLM client for ApplyPilot.
 
 Auto-detects provider from environment (priority order):
-  LLM_URL / LLM_PROVIDER=ollama  -> Ollama / local OpenAI-compatible endpoint
-  GEMINI_API_KEY                 -> Google Gemini (default: gemini-2.0-flash)
-  OPENAI_API_KEY                 -> OpenAI (default: gpt-4o-mini)
+  LLM_URL / LLM_PROVIDER=local|docker  -> Docker Model Runner / OpenAI-compatible local endpoint
+  GEMINI_API_KEY                       -> Google Gemini (default: gemini-2.0-flash)
+  OPENAI_API_KEY                       -> OpenAI (default: gpt-4o-mini)
 
-Set LLM_PROVIDER=gemini|openai|ollama to force a specific backend.
+Set LLM_PROVIDER=gemini|openai|local|docker to force a specific backend.
 LLM_MODEL env var overrides the model name for any provider.
 """
 
@@ -22,8 +22,16 @@ log = logging.getLogger(__name__)
 # Provider detection
 # ---------------------------------------------------------------------------
 
-_DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434/v1"
-_DEFAULT_OLLAMA_MODEL = "llama3.2:3b"
+_DEFAULT_LOCAL_URL = "http://127.0.0.1:12434/engines/v1"
+_DEFAULT_LOCAL_MODEL = "ai/smollm2"
+
+
+def _is_local_provider(provider: str, local_url: str, base_url: str = "") -> bool:
+    """True when using a local OpenAI-compatible endpoint (Docker Model Runner, etc.)."""
+    if provider in ("local", "docker", "dmr", "ollama"):
+        return True
+    url = local_url or base_url
+    return bool(url) and provider not in ("gemini", "openai")
 
 
 def _detect_provider() -> tuple[str, str, str]:
@@ -32,7 +40,7 @@ def _detect_provider() -> tuple[str, str, str]:
     Reads env at call time (not module import time) so that load_env() called
     in _bootstrap() is always visible here.
 
-    Ollama/local is preferred when LLM_URL is set or LLM_PROVIDER=ollama|local.
+    Local/Docker Model Runner is preferred when LLM_URL is set or LLM_PROVIDER=local|docker.
     """
     provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -40,15 +48,13 @@ def _detect_provider() -> tuple[str, str, str]:
     local_url = os.environ.get("LLM_URL", "").strip()
     model_override = os.environ.get("LLM_MODEL", "").strip()
 
-    use_local = provider in ("ollama", "local") or (
-        local_url and provider not in ("gemini", "openai")
-    )
+    use_local = _is_local_provider(provider, local_url)
 
     if use_local:
         return (
-            (local_url or _DEFAULT_OLLAMA_URL).rstrip("/"),
-            model_override or _DEFAULT_OLLAMA_MODEL,
-            os.environ.get("LLM_API_KEY", "ollama"),
+            (local_url or _DEFAULT_LOCAL_URL).rstrip("/"),
+            model_override or _DEFAULT_LOCAL_MODEL,
+            os.environ.get("LLM_API_KEY", "local"),
         )
 
     if provider == "openai" or (openai_key and provider != "gemini"):
@@ -68,13 +74,13 @@ def _detect_provider() -> tuple[str, str, str]:
     if local_url:
         return (
             local_url.rstrip("/"),
-            model_override or _DEFAULT_OLLAMA_MODEL,
-            os.environ.get("LLM_API_KEY", "ollama"),
+            model_override or _DEFAULT_LOCAL_MODEL,
+            os.environ.get("LLM_API_KEY", "local"),
         )
 
     raise RuntimeError(
         "No LLM provider configured. "
-        "Set LLM_URL (Ollama), GEMINI_API_KEY, or OPENAI_API_KEY in ~/.applypilot/.env"
+        "Set LLM_URL (Docker Model Runner), GEMINI_API_KEY, or OPENAI_API_KEY in ~/.applypilot/.env"
     )
 
 
@@ -84,7 +90,7 @@ def _detect_provider() -> tuple[str, str, str]:
 
 _MAX_RETRIES = 5
 _DEFAULT_CLOUD_TIMEOUT = 120  # seconds
-_DEFAULT_LOCAL_TIMEOUT = 300  # seconds — CPU-only Ollama can be slow
+_DEFAULT_LOCAL_TIMEOUT = 300  # seconds — local CPU inference can be slow
 
 
 def _resolve_timeout() -> float:
@@ -95,7 +101,7 @@ def _resolve_timeout() -> float:
 
     provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
     local_url = os.environ.get("LLM_URL", "").strip()
-    if provider in ("ollama", "local") or "11434" in local_url:
+    if _is_local_provider(provider, local_url):
         return _DEFAULT_LOCAL_TIMEOUT
     return _DEFAULT_CLOUD_TIMEOUT
 
@@ -275,10 +281,13 @@ class LLMClient:
                     else:
                         wait = min(_RATE_LIMIT_BASE_WAIT * (2 ** attempt), 60)
 
-                    if "11434" in self.base_url or os.environ.get("LLM_PROVIDER", "").lower() in ("ollama", "local"):
+                    if _is_local_provider(
+                        os.environ.get("LLM_PROVIDER", "").lower(),
+                        os.environ.get("LLM_URL", ""),
+                        self.base_url,
+                    ):
                         rate_tip = (
-                            "Ollama rate limit — if using a *-cloud model, cloud session limits apply; "
-                            "try a fully local model (e.g. qwen2.5:7b) or increase LLM_DELAY_SECONDS."
+                            "Local model rate limit — increase LLM_DELAY_SECONDS or LLM_TIMEOUT."
                         )
                     elif self._is_gemini:
                         rate_tip = (
@@ -378,8 +387,12 @@ def get_client() -> LLMClient:
 def get_provider_info() -> dict[str, str]:
     """Return active LLM provider details for health checks / UI."""
     base_url, model, _ = _detect_provider()
-    if "11434" in base_url or os.environ.get("LLM_PROVIDER", "").lower() in ("ollama", "local"):
-        name = "ollama"
+    provider = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if _is_local_provider(provider, os.environ.get("LLM_URL", ""), base_url):
+        if "12434" in base_url or "engines/v1" in base_url:
+            name = "docker-model"
+        else:
+            name = "local"
     elif "generativelanguage" in base_url:
         name = "gemini"
     elif "openai.com" in base_url:

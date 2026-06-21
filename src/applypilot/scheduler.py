@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from applypilot.config import (
+    autopilot_enabled,
+    autopilot_restart_when_done,
     load_env,
     schedule_clear_before_run,
     schedule_enabled,
@@ -48,6 +50,31 @@ def _set_state(**kwargs: Any) -> None:
 
 
 def _run_scheduled_pipeline() -> None:
+    """Run scheduled work — full autopilot cycle or pipeline-only."""
+    if autopilot_enabled():
+        from applypilot.autopilot import run_autopilot_cycle
+
+        started = datetime.now(timezone.utc).isoformat()
+        _set_state(running=True, last_run_at=started, last_error=None)
+        try:
+            result = run_autopilot_cycle(holder="scheduled")
+            status = result.get("status", "ok")
+            with _lock:
+                _state["run_count"] = _state.get("run_count", 0) + 1
+            _set_state(
+                last_status=status,
+                last_elapsed=(result.get("pipeline") or {}).get("elapsed"),
+                last_error=result.get("error"),
+                run_count=_state["run_count"],
+            )
+            log.info("Scheduled autopilot finished (%s)", status)
+        except Exception as e:
+            log.exception("Scheduled autopilot failed")
+            _set_state(last_status="error", last_error=str(e))
+        finally:
+            _set_state(running=False)
+        return
+
     if not try_acquire_pipeline("scheduled"):
         log.info("Scheduled pipeline skipped — previous run still active")
         _set_state(last_status="skipped_busy")
@@ -100,20 +127,59 @@ def _run_scheduled_pipeline() -> None:
 
 def _scheduler_loop() -> None:
     interval_sec = schedule_interval_hours() * 3600
+    mode = "autopilot" if autopilot_enabled() else "pipeline"
     log.info(
-        "Pipeline scheduler started — every %.1f h, stages: %s",
+        "Scheduler started — mode=%s, every %.1f h, stages: %s",
+        mode,
         schedule_interval_hours(),
         ", ".join(scheduled_pipeline_stages()),
     )
 
     while not _stop.is_set():
+        if autopilot_enabled() and autopilot_restart_when_done():
+            # Continuous autopilot: cycle → cooldown → repeat (no long interval wait)
+            result_holder: dict[str, Any] = {}
+            _set_state(next_run_at=None)
+
+            def _cycle() -> None:
+                from applypilot.autopilot import run_autopilot_cycle
+                started = datetime.now(timezone.utc).isoformat()
+                _set_state(running=True, last_run_at=started, last_error=None)
+                try:
+                    result_holder["result"] = run_autopilot_cycle(holder="autopilot-loop")
+                    r = result_holder["result"]
+                    with _lock:
+                        _state["run_count"] = _state.get("run_count", 0) + 1
+                    _set_state(
+                        last_status=r.get("status", "ok"),
+                        last_elapsed=(r.get("pipeline") or {}).get("elapsed"),
+                        last_error=r.get("error"),
+                        run_count=_state["run_count"],
+                    )
+                except Exception as e:
+                    log.exception("Autopilot loop cycle failed")
+                    _set_state(last_status="error", last_error=str(e))
+                finally:
+                    _set_state(running=False)
+
+            if schedule_enabled() or autopilot_enabled():
+                _cycle()
+
+            from applypilot.config import autopilot_cooldown_seconds
+            cooldown = autopilot_cooldown_seconds()
+            next_at = time.time() + cooldown
+            _set_state(next_run_at=datetime.fromtimestamp(next_at, tz=timezone.utc).isoformat())
+            if _stop.wait(timeout=cooldown):
+                break
+            continue
+
         next_at = time.time() + interval_sec
         _set_state(next_run_at=datetime.fromtimestamp(next_at, tz=timezone.utc).isoformat())
 
         if _stop.wait(timeout=interval_sec):
             break
 
-        if schedule_enabled():
+        if schedule_enabled() or autopilot_enabled():
             _run_scheduled_pipeline()
 
     log.info("Pipeline scheduler stopped")
@@ -124,9 +190,9 @@ def start_scheduler() -> None:
     global _thread
     load_env()
 
-    if not schedule_enabled():
+    if not schedule_enabled() and not autopilot_enabled():
         _set_state(enabled=False)
-        log.info("Pipeline scheduler disabled (SCHEDULE_ENABLED=0)")
+        log.info("Scheduler disabled (SCHEDULE_ENABLED=0 and AUTOPILOT_ENABLED=0)")
         return
 
     _stop.clear()

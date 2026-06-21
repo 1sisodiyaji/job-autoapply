@@ -5,12 +5,12 @@
 #   .\scripts\run.ps1 process            # Score + assign your CV (no scrape)
 #   .\scripts\run.ps1 assign-resume      # Point jobs at ~/.applypilot/resume.txt
 #   .\scripts\run.ps1 apply-all          # Auto-apply all ready jobs
-#   .\scripts\run.ps1 ollama             # Start Ollama via Docker
+#   .\scripts\run.ps1 llm               # Check / pull Docker Model Runner (smollm2)
 #   .\scripts\run.ps1 status             # DB stats
 
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("serve", "discover", "process", "assign-resume", "apply-all", "ollama", "status", "help")]
+    [ValidateSet("serve", "discover", "process", "assign-resume", "apply-all", "llm", "ollama", "status", "help")]
     [string]$Action = "serve",
 
     [int]$MinScore = 7,
@@ -53,7 +53,8 @@ ApplyPilot run script
   .\scripts\run.ps1 process         Enrich + score + assign CV (no scrape)
   .\scripts\run.ps1 assign-resume   Use resume.txt for score >= $MinScore jobs
   .\scripts\run.ps1 apply-all       Auto-apply all ready jobs
-  .\scripts\run.ps1 ollama          docker compose up -d (Ollama)
+  .\scripts\run.ps1 llm             Docker Model Runner — pull/check smollm2
+  .\scripts\run.ps1 ollama          alias for llm
   .\scripts\run.ps1 status          Show job counts
 
 Setup (once):
@@ -98,9 +99,33 @@ print(f'Auto-applying to {n} job(s)...')
 main(limit=n, min_score=$MinScore)
 "@
     }
-    "ollama" {
-        docker compose -f (Join-Path $Root "docker-compose.yml") up -d
-        Write-Host "Ollama: http://127.0.0.1:11434" -ForegroundColor Green
+    { "llm"; "ollama" } {
+        Write-Host "Docker Model Runner (smollm2)" -ForegroundColor Cyan
+        $models = docker model ls 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "docker model not available — enable Model Runner in Docker Desktop" -ForegroundColor Red
+            exit 1
+        }
+        Write-Host $models
+        if ($models -notmatch "smollm") {
+            Write-Host "Pulling ai/smollm2..." -ForegroundColor Yellow
+            docker model pull ai/smollm2
+        }
+        try {
+            $resp = Invoke-RestMethod -Uri "http://127.0.0.1:12434/engines/v1/models" -TimeoutSec 10
+            Write-Host "API OK: http://127.0.0.1:12434/engines/v1" -ForegroundColor Green
+            $resp.data | ForEach-Object { Write-Host "  model: $($_.id)" }
+        } catch {
+            Write-Host "Model API not reachable at :12434 — is Docker Desktop running?" -ForegroundColor Red
+            Write-Host $_.Exception.Message
+            exit 1
+        }
+        Write-Host ""
+        Write-Host "Add to ~/.applypilot/.env:" -ForegroundColor Cyan
+        Write-Host "  LLM_PROVIDER=local"
+        Write-Host "  LLM_URL=http://127.0.0.1:12434/engines/v1"
+        Write-Host "  LLM_MODEL=ai/smollm2"
+        Write-Host "  USE_BASE_RESUME=1"
     }
     "status" {
         & $VenvPython -c @"

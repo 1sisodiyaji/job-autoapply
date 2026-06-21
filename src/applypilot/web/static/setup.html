@@ -29,7 +29,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h2 class="font-semibold text-blue-900 dark:text-blue-100">Use My CV for all jobs</h2>
-            <p class="text-sm text-blue-800/80 dark:text-blue-200/80 mt-1">Skip AI tailoring — same resume for every application (recommended with Ollama).</p>
+            <p class="text-sm text-blue-800/80 dark:text-blue-200/80 mt-1">Skip AI tailoring — same resume for every application (recommended with local Docker models).</p>
           </div>
           <label class="inline-flex items-center gap-3 cursor-pointer shrink-0">
             <span id="resume-mode-status" class="text-sm font-medium text-blue-700 dark:text-blue-300">OFF</span>
@@ -135,7 +135,7 @@
       <div class="tab-panel hidden space-y-6" id="panel-settings">
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h2 class="font-semibold mb-2">LLM &amp; API Keys</h2>
-          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env — for Ollama Cloud use <code class="text-xs">ollama login</code> then models ending in <code class="text-xs">-cloud</code> (e.g. <code class="text-xs">qwen3-coder:480b-cloud</code>). Run <code class="text-xs">ollama pull &lt;model&gt;</code> once to register the model (no full download).</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env — pipeline and auto-apply use <strong>Docker Model Runner</strong> (smollm2) via Playwright MCP. Run <code class="text-xs">docker model pull ai/smollm2</code> once, then set <code class="text-xs">LLM_URL=http://127.0.0.1:12434/engines/v1</code>.</p>
           <div class="grid grid-cols-1 gap-4" id="form-settings"></div>
           <button id="btn-save-settings" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Settings</button>
         </div>
@@ -464,17 +464,21 @@
     }
 
     const SETTING_KEYS = [
-      ["LLM_PROVIDER", "LLM Provider (ollama | gemini | openai)"],
-      ["LLM_URL", "Ollama URL"],
-      ["LLM_MODEL", "Model name (e.g. qwen3-coder:480b-cloud for Ollama Cloud)"],
-      ["LLM_TIMEOUT", "LLM timeout per request (seconds, e.g. 720)"],
-      ["LLM_DELAY_SECONDS", "Buffer between AI scores (seconds, e.g. 180)"],
-      ["USE_CLAUDE_OLLAMA", "Use Claude Code via Ollama (1 = yes, no subscription)"],
-      ["CLAUDE_OLLAMA_BASE_URL", "Ollama Anthropic API URL (no /v1 suffix)"],
-      ["CLAUDE_OLLAMA_MODEL", "Model for auto-apply (same cloud model as LLM_MODEL)"],
-      ["GEMINI_API_KEY", "Gemini API Key"],
-      ["OPENAI_API_KEY", "OpenAI API Key"],
-      ["CAPSOLVER_API_KEY", "CapSolver API Key"],
+      ["LLM_PROVIDER", "LLM Provider (local | gemini | openai)"],
+      ["LLM_URL", "Local LLM URL (Docker Model Runner)"],
+      ["LLM_MODEL", "Model name (e.g. ai/smollm2)"],
+      ["LLM_TIMEOUT", "LLM timeout per request (seconds, e.g. 900)"],
+      ["LLM_DELAY_SECONDS", "Buffer between AI scores (seconds, e.g. 15)"],
+      ["GEMINI_API_KEY", "Gemini API Key (optional cloud fallback)"],
+      ["OPENAI_API_KEY", "OpenAI API Key (optional cloud fallback)"],
+      ["USE_BASE_RESUME", "Use My CV for all jobs (1 = yes)"],
+      ["AUTO_APPLY_ENABLED", "Show auto-apply buttons (1 = on, 0 = hide)"],
+      ["AUTOPILOT_ENABLED", "Full loop: pipeline + apply (1 = on)"],
+      ["AUTOPILOT_RESTART_WHEN_DONE", "After apply, clear DB and fetch new jobs (1 = on)"],
+      ["AUTOPILOT_COOLDOWN_SECONDS", "Seconds between autopilot cycles (e.g. 120)"],
+      ["SCHEDULE_CLEAR_BEFORE_RUN", "Clear job DB at start of each cycle (1 = fresh fetch)"],
+      ["SCHEDULE_PIPELINE_STAGES", "Stages: discover,enrich,score,tailor,pdf"],
+      ["CAPSOLVER_API_KEY", "CapSolver API Key (auto-apply CAPTCHAs)"],
     ];
 
     async function loadSettings() {

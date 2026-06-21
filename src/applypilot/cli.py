@@ -151,7 +151,7 @@ def apply(
     limit: Optional[int] = typer.Option(None, "--limit", "-l", help="Max applications to submit."),
     workers: int = typer.Option(1, "--workers", "-w", help="Number of parallel browser workers."),
     min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for job selection."),
-    model: str = typer.Option("haiku", "--model", "-m", help="Claude model name."),
+    model: str = typer.Option("", "--model", "-m", help="LLM model (default: LLM_MODEL from .env)."),
     continuous: bool = typer.Option(False, "--continuous", "-c", help="Run forever, polling for new jobs."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview actions without submitting."),
     headless: bool = typer.Option(False, "--headless", help="Run browsers in headless mode."),
@@ -190,7 +190,7 @@ def apply(
 
     # --- Full apply mode ---
 
-    # Check 1: Tier 3 required (Claude Code CLI + Chrome)
+    # Check 1: Tier 3 required (LLM + Chrome + Playwright MCP)
     check_tier(3, "auto-apply")
 
     # Check 2: Profile exists
@@ -226,12 +226,9 @@ def apply(
             raise typer.Exit(code=1)
         mcp_path = _profile_path.parent / ".mcp-apply-0.json"
         console.print(f"[green]Wrote prompt to:[/green] {prompt_file}")
-        console.print(f"\n[bold]Run manually:[/bold]")
-        console.print(
-            f"  claude --model {model} -p "
-            f"--mcp-config {mcp_path} "
-            f"--permission-mode bypassPermissions < {prompt_file}"
-        )
+        console.print(f"[green]MCP config:[/green] {mcp_path}")
+        console.print("\n[bold]Run auto-apply:[/bold]")
+        console.print(f"  applypilot apply --url \"{target}\" --model {model or 'ai/smollm2'}")
         return
 
     from applypilot.apply.launcher import main as apply_main
@@ -241,7 +238,7 @@ def apply(
     console.print("\n[bold blue]Launching Auto-Apply[/bold blue]")
     console.print(f"  Limit:    {'unlimited' if continuous else effective_limit}")
     console.print(f"  Workers:  {workers}")
-    console.print(f"  Model:    {model}")
+    console.print(f"  Model:    {model or 'LLM_MODEL from .env'}")
     console.print(f"  Headless: {headless}")
     console.print(f"  Dry run:  {dry_run}")
     if url:
@@ -505,8 +502,7 @@ def doctor() -> None:
     import shutil
     from applypilot.config import (
         load_env, PROFILE_PATH, RESUME_PATH, RESUME_PDF_PATH,
-        SEARCH_CONFIG_PATH, ENV_PATH, get_chrome_path,
-        use_claude_ollama, claude_apply_model,
+        SEARCH_CONFIG_PATH, ENV_PATH, get_chrome_path, resolve_apply_model,
     )
 
     load_env()
@@ -558,24 +554,18 @@ def doctor() -> None:
         model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
         results.append(("LLM API key", ok_mark, f"OpenAI ({model})"))
     elif has_local:
-        results.append(("LLM API key", ok_mark, f"Local: {os.environ.get('LLM_URL')}"))
+        model = os.environ.get("LLM_MODEL", "ai/smollm2")
+        results.append(("LLM API key", ok_mark, f"Local ({model}): {os.environ.get('LLM_URL')}"))
     else:
         results.append(("LLM API key", fail_mark,
-                        "Set GEMINI_API_KEY in ~/.applypilot/.env (run 'applypilot init')"))
+                        "Set LLM_URL in ~/.applypilot/.env (Docker Model Runner) or GEMINI_API_KEY"))
 
-    # --- Tier 3 checks ---
-    # Claude Code CLI
-    claude_bin = shutil.which("claude")
-    if claude_bin:
-        note = claude_bin
-        if use_claude_ollama():
-            note = f"{claude_bin} via Ollama ({claude_apply_model()}, no subscription)"
-        results.append(("Claude Code CLI", ok_mark, note))
+    # --- Tier 3 checks (auto-apply: Docker LLM + Playwright MCP + Chrome) ---
+    apply_model = resolve_apply_model("")
+    if has_gemini or has_openai or has_local:
+        results.append(("Auto-apply model", ok_mark, apply_model))
     else:
-        msg = "Install from https://claude.ai/code (needed for auto-apply)"
-        if use_claude_ollama():
-            msg += " — then set USE_CLAUDE_OLLAMA=1 in ~/.applypilot/.env"
-        results.append(("Claude Code CLI", fail_mark, msg))
+        results.append(("Auto-apply model", fail_mark, "Configure LLM_URL or API key first"))
 
     # Chrome
     try:
@@ -619,9 +609,9 @@ def doctor() -> None:
 
     if tier == 1:
         console.print("[dim]  → Tier 2 unlocks: scoring, tailoring, cover letters (needs LLM API key)[/dim]")
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI + Chrome + Node.js)[/dim]")
+        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs LLM + Chrome + Node.js / Playwright MCP)[/dim]")
     elif tier == 2:
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI + Chrome + Node.js)[/dim]")
+        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs LLM + Chrome + Node.js / Playwright MCP)[/dim]")
 
     console.print()
 

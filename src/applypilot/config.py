@@ -101,42 +101,13 @@ def playwright_launch_kwargs(**overrides) -> dict:
     return opts
 
 
-def use_claude_ollama() -> bool:
-    """Route Claude Code CLI through local Ollama (no Anthropic subscription)."""
-    flag = os.environ.get("USE_CLAUDE_OLLAMA", "").strip().lower()
-    return flag in ("1", "true", "yes", "on")
-
-
-def claude_apply_model() -> str:
-    """Model name passed to Claude Code for auto-apply."""
-    return (
-        os.environ.get("CLAUDE_OLLAMA_MODEL", "").strip()
-        or os.environ.get("LLM_MODEL", "").strip()
-        or "qwen3-coder:480b-cloud"
-    )
-
-
-def claude_ollama_env() -> dict[str, str]:
-    """Environment overrides so Claude Code uses Ollama's Anthropic API."""
-    model = claude_apply_model()
-    base = os.environ.get("CLAUDE_OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-    return {
-        "ANTHROPIC_BASE_URL": base,
-        "ANTHROPIC_AUTH_TOKEN": "ollama",
-        "ANTHROPIC_API_KEY": "",
-        "ANTHROPIC_MODEL": model,
-        "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
-        "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
-        "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-    }
-
-
 def resolve_apply_model(model: str) -> str:
-    """Return the Claude Code model flag for auto-apply."""
-    if use_claude_ollama():
-        return claude_apply_model()
-    return model or os.environ.get("CLAUDE_APPLY_MODEL", "haiku")
+    """Return the LLM model name for auto-apply (Docker Model Runner / LLM_MODEL)."""
+    return (
+        (model or "").strip()
+        or os.environ.get("LLM_MODEL", "").strip()
+        or "ai/smollm2"
+    )
 
 
 def ensure_dirs():
@@ -235,9 +206,14 @@ def load_env():
 
 
 def auto_apply_enabled() -> bool:
-    """When false, hide/disable AI browser auto-apply (score + tailor only)."""
-    flag = os.environ.get("AUTO_APPLY_ENABLED", "0").strip().lower()
-    return flag in ("1", "true", "yes", "on")
+    """When false, hide/disable AI browser auto-apply UI."""
+    flag = os.environ.get("AUTO_APPLY_ENABLED", "").strip().lower()
+    if flag in ("0", "false", "no", "off"):
+        return False
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    # Default: show when Tier 3 stack is available (LLM + Chrome + npx)
+    return get_tier() >= 3
 
 
 def schedule_enabled() -> bool:
@@ -275,6 +251,27 @@ def schedule_min_score() -> int:
         return 7
 
 
+def autopilot_enabled() -> bool:
+    """Run full cycle (pipeline + apply) on schedule / loop."""
+    flag = os.environ.get("AUTOPILOT_ENABLED", "").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def autopilot_restart_when_done() -> bool:
+    """After apply queue finishes, start a new cycle (clear + discover)."""
+    flag = os.environ.get("AUTOPILOT_RESTART_WHEN_DONE", "1").strip().lower()
+    return flag in ("1", "true", "yes", "on")
+
+
+def autopilot_cooldown_seconds() -> int:
+    """Pause between autopilot cycles when restart is enabled."""
+    raw = os.environ.get("AUTOPILOT_COOLDOWN_SECONDS", "120").strip()
+    try:
+        return max(30, int(raw))
+    except ValueError:
+        return 120
+
+
 # ---------------------------------------------------------------------------
 # Tier system — feature gating by installed dependencies
 # ---------------------------------------------------------------------------
@@ -297,7 +294,7 @@ def get_tier() -> int:
 
     Tier 1 (Discovery):            Python + pip
     Tier 2 (AI Scoring & Tailoring): + LLM API key
-    Tier 3 (Full Auto-Apply):       + Claude Code CLI + Chrome
+    Tier 3 (Full Auto-Apply):       + LLM + Chrome + Node.js (Playwright MCP)
     """
     load_env()
 
@@ -305,14 +302,14 @@ def get_tier() -> int:
     if not has_llm:
         return 1
 
-    has_claude = shutil.which("claude") is not None
+    has_npx = shutil.which("npx") is not None
     try:
         get_chrome_path()
         has_chrome = True
     except FileNotFoundError:
         has_chrome = False
 
-    if has_claude and has_chrome:
+    if has_npx and has_chrome:
         return 3
 
     return 2
@@ -336,10 +333,8 @@ def check_tier(required: int, feature: str) -> None:
     if required >= 2 and not any(os.environ.get(k) for k in ("GEMINI_API_KEY", "OPENAI_API_KEY", "LLM_URL")):
         missing.append("LLM API key — run [bold]applypilot init[/bold] or set GEMINI_API_KEY")
     if required >= 3:
-        if not shutil.which("claude"):
-            missing.append("Claude Code CLI — install from [bold]https://claude.ai/code[/bold]")
-        elif use_claude_ollama():
-            pass  # Ollama routing — no Anthropic login required
+        if not shutil.which("npx"):
+            missing.append("Node.js / npx — needed for Playwright MCP")
         try:
             get_chrome_path()
         except FileNotFoundError:

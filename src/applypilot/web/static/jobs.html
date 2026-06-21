@@ -82,7 +82,7 @@
   <script>
     mountShell("jobs");
     initPageIcon("jobs", "scored");
-    let applyModel = "haiku";
+    let applyModel = "ai/smollm2";
     let autoApplyEnabled = false;
 
     async function loadFeatures() {
@@ -94,15 +94,7 @@
     }
 
     async function loadApplyModel() {
-      try {
-        const s = await api("/api/settings");
-        const v = s.values || {};
-        if (v.USE_CLAUDE_OLLAMA === "1") {
-          applyModel = v.CLAUDE_OLLAMA_MODEL || v.LLM_MODEL || "qwen3-coder:480b-cloud";
-        } else {
-          applyModel = v.CLAUDE_APPLY_MODEL || "haiku";
-        }
-      } catch (e) { /* keep default */ }
+      applyModel = await getApplyModel();
     }
     document.getElementById("refresh-icon").innerHTML = icon("refresh", "w-4 h-4");
     const btn = "px-2 py-1 rounded text-xs font-medium whitespace-nowrap";
@@ -157,7 +149,7 @@
     function manualApplyNote() { toast("Apply manually, then mark as applied"); }
 
     async function autoApplyToJob(url) {
-      if (!confirm("Start auto-apply? Needs Chrome + Claude Code.")) return;
+      if (!confirm("Start auto-apply? Needs Chrome + Docker LLM (Playwright MCP).")) return;
       try {
         await api("/api/apply", { method: "POST", body: JSON.stringify({ url, dry_run: false, model: applyModel }) });
         toast("Apply started");

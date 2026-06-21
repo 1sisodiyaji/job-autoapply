@@ -65,17 +65,14 @@ function spinnerHtml(className = "w-4 h-4 animate-spin shrink-0 inline-block") {
   return iconSpinner(className);
 }
 
-/** Resolve Claude/Ollama model for auto-apply from settings */
+/** Resolve LLM model for auto-apply from settings */
 async function getApplyModel() {
   try {
     const s = await api("/api/settings");
     const v = s.values || {};
-    if (v.USE_CLAUDE_OLLAMA === "1") {
-      return v.CLAUDE_OLLAMA_MODEL || v.LLM_MODEL || "qwen3-coder:480b-cloud";
-    }
-    return v.CLAUDE_APPLY_MODEL || "haiku";
+    return v.LLM_MODEL || "ai/smollm2";
   } catch (_) {
-    return "haiku";
+    return "ai/smollm2";
   }
 }
 
