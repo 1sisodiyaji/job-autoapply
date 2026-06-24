@@ -1,195 +1,230 @@
-"""Auto-apply agent: Docker LLM + Playwright MCP (no Claude Code)."""
+"""Auto-apply agent: browser-use + local Ollama (default), or legacy Playwright MCP."""
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import re
-import time
+import threading
 from typing import Any, Callable
 
-from applypilot.apply.mcp_session import McpSession, format_tools_for_prompt, playwright_mcp_command
-from applypilot.llm import get_client
+from applypilot.apply.agent_mcp import map_final_to_status, run_apply_agent_mcp
+from applypilot.config import (
+    apply_engine,
+    apply_flash_mode,
+    apply_llm_timeout,
+    apply_ollama_num_ctx,
+    apply_ollama_num_predict,
+    apply_step_timeout,
+    apply_use_vision,
+    browser_session_kwargs,
+    ollama_host,
+    resolve_apply_model,
+)
 
 logger = logging.getLogger(__name__)
 
-_TOOL_JSON_RE = re.compile(r"\{[^{}]*\"tool\"[^{}]*\}", re.DOTALL)
-_FINAL_JSON_RE = re.compile(r"\{[^{}]*\"final\"[^{}]*\}", re.DOTALL)
-_RESULT_RE = re.compile(r"RESULT:(?:APPLIED|EXPIRED|CAPTCHA|LOGIN_ISSUE|FAILED[^\s]*)")
-
-
-_AGENT_SYSTEM = """You are an autonomous job-application browser agent.
-
-You control Chrome ONLY through MCP tools listed below.
-Each turn output EXACTLY ONE JSON object on a single line — no markdown, no prose.
-
-To run a tool:
-{"tool": "<exact_tool_name>", "arguments": {<json object>}}
-
-When finished (success or failure), output:
-{"final": "RESULT:APPLIED"}
-Use the exact RESULT codes from the user instructions (RESULT:FAILED:reason, etc.).
-
-Rules:
-- After navigation or major clicks, use browser_snapshot before filling fields.
-- Prefer browser_fill_form for multiple fields at once.
-- Keep tool arguments minimal and valid.
-- If stuck after several attempts, end with an appropriate RESULT:FAILED:... code.
+_BROWSER_USE_PREAMBLE = """You control a real web browser (navigate, click, type, scroll, upload files, switch tabs).
+Follow the mission below. Use the exact PDF file paths given for resume/cover letter uploads.
+Ignore references to MCP tool names (browser_navigate, etc.) — perform the equivalent browser actions directly.
+When completely finished, your final answer MUST include exactly one line starting with:
+RESULT:APPLIED  or  RESULT:FAILED:<reason>
+Use the RESULT codes defined in the instructions (expired, captcha, login_issue, sso_required, etc.).
 """
 
 
-def _max_turns() -> int:
-    raw = os.environ.get("APPLY_MAX_TURNS", "40").strip()
+def _max_steps() -> int:
+    raw = os.environ.get("APPLY_MAX_STEPS", "60").strip()
     try:
-        return max(5, int(raw))
+        return max(10, int(raw))
     except ValueError:
-        return 40
+        return 60
 
 
-def _truncate(text: str, limit: int = 12000) -> str:
-    if len(text) <= limit:
-        return text
-    return text[:limit] + "\n...[truncated]..."
+def _ollama_num_ctx() -> int:
+    return apply_ollama_num_ctx()
 
 
-def _parse_agent_action(text: str) -> dict[str, Any] | None:
-    """Extract tool call or final result JSON from model output."""
-    for pattern in (_FINAL_JSON_RE, _TOOL_JSON_RE):
-        match = pattern.search(text)
-        if match:
-            try:
-                return json.loads(match.group(0))
-            except json.JSONDecodeError:
-                continue
-    # Fallback: bare RESULT line
-    for line in text.splitlines():
-        line = line.strip()
-        if _RESULT_RE.search(line):
-            return {"final": line[line.index("RESULT") :].split()[0] if "RESULT" in line else line}
-    result_match = _RESULT_RE.search(text)
-    if result_match:
-        return {"final": result_match.group(0)}
-    return None
+def _build_browser_use_llm(model: str):
+    from browser_use import ChatOllama
+
+    timeout_raw = os.environ.get("LLM_TIMEOUT", "900").strip()
+    try:
+        timeout = float(timeout_raw)
+    except ValueError:
+        timeout = 900.0
+
+    return ChatOllama(
+        model=model,
+        host=ollama_host(),
+        timeout=timeout,
+        ollama_options={
+            "num_ctx": _ollama_num_ctx(),
+            "num_predict": apply_ollama_num_predict(),
+            "temperature": 0.1,
+        },
+    )
+
+
+def _history_transcript(history: Any) -> str:
+    parts: list[str] = []
+    try:
+        final = history.final_result()
+        if final:
+            parts.append(f"[final]\n{final}")
+    except Exception:
+        pass
+    try:
+        for item in history.extracted_content() or []:
+            if item:
+                parts.append(str(item))
+    except Exception:
+        pass
+    try:
+        for err in history.errors() or []:
+            if err:
+                parts.append(f"[error] {err}")
+    except Exception:
+        pass
+    if parts:
+        return "\n\n".join(parts)
+    return str(history)
+
+
+def _result_text_from_history(history: Any) -> str:
+    final = ""
+    try:
+        final = (history.final_result() or "").strip()
+    except Exception:
+        pass
+    if final:
+        return final
+    return _history_transcript(history)
+
+
+def run_apply_agent_browser_use(
+    agent_prompt: str,
+    *,
+    model: str | None = None,
+    dry_run: bool = False,
+    headless: bool = False,
+    worker_dir: str | None = None,
+    on_tool_use: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+) -> tuple[str, str, dict[str, Any]]:
+    from browser_use import Agent, BrowserSession
+
+    from applypilot.llm import get_provider_info
+
+    model_name = resolve_apply_model(model or "")
+    info = get_provider_info()
+    stats: dict[str, Any] = {
+        "turns": 0,
+        "model": model_name,
+        "provider": info["provider"],
+        "engine": "browser_use",
+    }
+
+    task = _BROWSER_USE_PREAMBLE + "\n\n" + agent_prompt
+    if dry_run:
+        task += (
+            "\n\nDRY RUN: Fill and verify the form but do NOT click the final Submit/Apply button. "
+            "End with RESULT:APPLIED when the form is ready to submit."
+        )
+
+    browser_session = BrowserSession(**browser_session_kwargs(headless=headless))
+    llm = _build_browser_use_llm(model_name)
+
+    async def _on_step_start(agent: Agent) -> None:
+        if cancel_event and cancel_event.is_set():
+            agent.state.stopped = True
+
+    async def _on_step_end(agent: Agent) -> None:
+        stats["turns"] = stats.get("turns", 0) + 1
+        if on_tool_use:
+            on_tool_use(f"browser step {stats['turns']}")
+        if cancel_event and cancel_event.is_set():
+            agent.state.stopped = True
+
+    agent = Agent(
+        task=task,
+        llm=llm,
+        browser_session=browser_session,
+        llm_timeout=apply_llm_timeout(),
+        step_timeout=apply_step_timeout(),
+        use_vision=apply_use_vision(),
+        flash_mode=apply_flash_mode(),
+        use_thinking=False,
+        use_judge=False,
+        enable_planning=False,
+        max_actions_per_step=3,
+    )
+
+    if cancel_event and cancel_event.is_set():
+        return "skipped", "", stats
+
+    logger.info(
+        "browser-use agent starting (model=%s, headless=%s, max_steps=%d, "
+        "llm_timeout=%ds, vision=%s, flash=%s)",
+        model_name,
+        headless,
+        _max_steps(),
+        apply_llm_timeout(),
+        apply_use_vision(),
+        apply_flash_mode(),
+    )
+
+    history = agent.run_sync(
+        max_steps=_max_steps(),
+        on_step_start=_on_step_start if cancel_event else None,
+        on_step_end=_on_step_end,
+    )
+    output = _history_transcript(history)
+    result_text = _result_text_from_history(history)
+
+    if cancel_event and cancel_event.is_set():
+        return "skipped", output, stats
+
+    if not result_text.strip():
+        return "failed:no_result_line", output, stats
+
+    status = map_final_to_status(result_text, output)
+    return status, output, stats
 
 
 def run_apply_agent(
     agent_prompt: str,
-    cdp_port: int,
+    cdp_port: int = 0,
     *,
     model: str | None = None,
     dry_run: bool = False,
+    headless: bool = False,
     worker_dir: str | None = None,
     on_tool_use: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
-    """Run the LLM + Playwright MCP loop for one job.
+    """Run auto-apply for one job (browser-use by default).
 
     Returns:
         (status_string, full_transcript, stats)
     """
-    from applypilot.llm import get_provider_info
+    if apply_engine() == "mcp":
+        if not cdp_port:
+            raise ValueError("cdp_port required when APPLY_ENGINE=mcp")
+        return run_apply_agent_mcp(
+            agent_prompt,
+            cdp_port,
+            model=model,
+            dry_run=dry_run,
+            worker_dir=worker_dir,
+            on_tool_use=on_tool_use,
+        )
 
-    info = get_provider_info()
-    model_name = model or info["model"]
-    llm = get_client()
-    cmd = playwright_mcp_command(cdp_port)
-    stats: dict[str, Any] = {"turns": 0, "model": model_name, "provider": info["provider"]}
-    transcript_parts: list[str] = []
-
-    with McpSession(cmd, cwd=worker_dir) as mcp:
-        tool_block = format_tools_for_prompt(mcp.tools)
-        messages: list[dict[str, str]] = [
-            {"role": "system", "content": f"{_AGENT_SYSTEM}\n\n{tool_block}"},
-            {"role": "user", "content": agent_prompt},
-        ]
-        if dry_run:
-            messages.append(
-                {
-                    "role": "user",
-                    "content": "DRY RUN: do everything except clicking final Submit. End with RESULT:APPLIED if the form is ready.",
-                }
-            )
-
-        final_text = ""
-        for turn in range(_max_turns()):
-            stats["turns"] = turn + 1
-            reply = llm.chat(messages, temperature=0.1, max_tokens=2048)
-            transcript_parts.append(f"[assistant turn {turn + 1}]\n{reply}")
-            action = _parse_agent_action(reply)
-
-            if not action:
-                messages.append({"role": "assistant", "content": reply})
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            "Invalid response. Reply with ONE JSON object only: "
-                            '{"tool":"...", "arguments":{...}} or {"final":"RESULT:..."}'
-                        ),
-                    }
-                )
-                continue
-
-            if "final" in action:
-                final_text = str(action["final"]).strip()
-                transcript_parts.append(f"[final] {final_text}")
-                break
-
-            tool_name = action.get("tool") or action.get("name")
-            arguments = action.get("arguments") or action.get("args") or {}
-            if not tool_name:
-                messages.append({"role": "assistant", "content": reply})
-                messages.append(
-                    {"role": "user", "content": 'Missing "tool" key. Send {"tool":"...", "arguments":{...}}'}
-                )
-                continue
-
-            desc = tool_name
-            if isinstance(arguments, dict):
-                if "url" in arguments:
-                    desc = f"{tool_name} {str(arguments['url'])[:60]}"
-                elif "ref" in arguments:
-                    desc = f"{tool_name} {arguments.get('element', arguments.get('text', ''))}"[:50]
-                elif "fields" in arguments:
-                    desc = f"{tool_name} ({len(arguments['fields'])} fields)"
-            if on_tool_use:
-                on_tool_use(desc)
-
-            try:
-                tool_result = mcp.call_tool(tool_name, arguments if isinstance(arguments, dict) else {})
-            except Exception as exc:
-                tool_result = f"TOOL ERROR: {exc}"
-                logger.warning("MCP tool %s failed: %s", tool_name, exc)
-
-            transcript_parts.append(f"[tool {tool_name}]\n{_truncate(tool_result, 4000)}")
-            messages.append({"role": "assistant", "content": reply})
-            messages.append(
-                {"role": "user", "content": f"Tool result for {tool_name}:\n{_truncate(tool_result)}"}
-            )
-            time.sleep(0.3)
-
-    output = "\n\n".join(transcript_parts)
-    if not final_text:
-        return "failed:no_result_line", output, stats
-
-    status = _map_final_to_status(final_text, output)
-    return status, output, stats
-
-
-def _map_final_to_status(final_text: str, output: str) -> str:
-    text = final_text.upper()
-    for code in ("APPLIED", "EXPIRED", "CAPTCHA", "LOGIN_ISSUE"):
-        if f"RESULT:{code}" in text or f"RESULT:{code}" in output.upper():
-            return code.lower()
-    if "RESULT:FAILED" in final_text.upper() or "RESULT:FAILED" in output.upper():
-        combined = final_text if "RESULT:FAILED" in final_text.upper() else output
-        for line in combined.splitlines():
-            if "RESULT:FAILED" in line.upper():
-                reason = line.split("RESULT:FAILED:", 1)[-1].strip() if "RESULT:FAILED:" in line else "unknown"
-                reason = re.sub(r'[*`"]+$', "", reason).strip()
-                promote = {"captcha", "expired", "login_issue"}
-                if reason.lower() in promote:
-                    return reason.lower()
-                return f"failed:{reason or 'unknown'}"
-        return "failed:unknown"
-    return "failed:no_result_line"
+    return run_apply_agent_browser_use(
+        agent_prompt,
+        model=model,
+        dry_run=dry_run,
+        headless=headless,
+        worker_dir=worker_dir,
+        on_tool_use=on_tool_use,
+        cancel_event=cancel_event,
+    )

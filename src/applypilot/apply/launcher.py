@@ -1,8 +1,8 @@
-"""Apply orchestration: acquire jobs, run LLM + Playwright MCP agent, track results.
+"""Apply orchestration: acquire jobs, run browser-use + Ollama agent, track results.
 
 This is the main entry point for the apply pipeline. It pulls jobs from
-the database, launches Chrome + a local LLM agent (Docker Model Runner) with
-Playwright MCP for each job, parses the result, and updates the database.
+the database, runs the browser-use agent with local Ollama for each job,
+parses the result, and updates the database.
 """
 
 import atexit
@@ -288,6 +288,12 @@ def mark_job(url: str, status: str, reason: str | None = None) -> None:
                            apply_error = NULL, agent_id = NULL
             WHERE url = ?
         """, (now, url))
+    elif status == "skipped":
+        conn.execute("""
+            UPDATE jobs SET apply_status = 'skipped', apply_error = ?,
+                           agent_id = NULL
+            WHERE url = ?
+        """, (reason or "not applying", url))
     else:
         conn.execute("""
             UPDATE jobs SET apply_status = 'failed', apply_error = ?,
@@ -320,8 +326,9 @@ def reset_failed() -> int:
 # ---------------------------------------------------------------------------
 
 def run_job(job: dict, port: int, worker_id: int = 0,
-            model: str = "", dry_run: bool = False) -> tuple[str, int]:
-    """Run the LLM + Playwright MCP agent for one job application.
+            model: str = "", dry_run: bool = False,
+            headless: bool = False) -> tuple[str, int]:
+    """Run the auto-apply agent for one job application.
 
     Returns:
         Tuple of (status_string, duration_ms). Status is one of:
@@ -342,9 +349,10 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         dry_run=dry_run,
     )
 
-    # Write per-worker MCP config (for debugging)
-    mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
-    mcp_config_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
+    # Write per-worker MCP config for debugging (legacy MCP engine only)
+    if config.apply_engine() == "mcp":
+        mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
+        mcp_config_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
 
     model = config.resolve_apply_model(model)
     worker_dir = reset_worker_dir(worker_id)
@@ -387,8 +395,10 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             port,
             model=model,
             dry_run=dry_run,
+            headless=headless,
             worker_dir=str(worker_dir),
             on_tool_use=_on_tool,
+            cancel_event=_agent_cancel,
         )
 
         elapsed = int(time.time() - start)
@@ -467,6 +477,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
     jobs_done = 0
     empty_polls = 0
     port = BASE_CDP_PORT + worker_id
+    use_mcp_chrome = config.apply_engine() == "mcp"
 
     while not _stop_event.is_set():
         if not continuous and jobs_done >= limit:
@@ -496,11 +507,14 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
 
         chrome_proc = None
         try:
-            add_event(f"[W{worker_id}] Launching Chrome...")
-            chrome_proc = launch_chrome(worker_id, port=port, headless=headless)
+            if use_mcp_chrome:
+                add_event(f"[W{worker_id}] Launching Chrome...")
+                chrome_proc = launch_chrome(worker_id, port=port, headless=headless)
 
-            result, duration_ms = run_job(job, port=port, worker_id=worker_id,
-                                            model=model, dry_run=dry_run)
+            result, duration_ms = run_job(
+                job, port=port, worker_id=worker_id,
+                model=model, dry_run=dry_run, headless=headless,
+            )
 
             if result == "skipped":
                 release_lock(job["url"])

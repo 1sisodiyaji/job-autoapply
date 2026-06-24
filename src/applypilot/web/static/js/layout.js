@@ -51,9 +51,13 @@ function appShell(activePage) {
               <button type="button" data-theme-toggle class="ap-icon-btn" aria-label="Toggle dark mode">
           <span data-theme-icon>${icon("moon", "w-5 h-5")}</span>
         </button>
-        <button type="button" id="btn-nav-auto-apply" class="ap-btn ap-btn-success ap-navbar-cta">
+        <button type="button" id="btn-nav-email" class="ap-btn ap-btn-success ap-navbar-cta shrink-0">
+          ${icon("check", "w-4 h-4 shrink-0")}
+          <span class="hidden sm:inline">Email Report</span>
+        </button>
+        <button type="button" id="btn-nav-run" class="ap-btn ap-btn-secondary ap-navbar-cta shrink-0 hidden sm:inline-flex">
           ${icon("bolt", "w-4 h-4 shrink-0")}
-          <span>Start Now</span>
+          <span>Run &amp; Email</span>
         </button>
       </div>
     </div>
@@ -102,24 +106,31 @@ function initMobileMenu() {
 }
 
 function initNavbarActions() {
-  document.getElementById("btn-nav-auto-apply")?.addEventListener("click", async () => {
-    const btn = document.getElementById("btn-nav-auto-apply");
+  document.getElementById("btn-nav-email")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-nav-email");
     if (btn?.disabled) return;
+    if (!confirm("Send ranked job list to your email now?")) return;
     btn.disabled = true;
     try {
-      await triggerAutoApply(7);
+      await sendEmailReport(7);
     } catch (e) {
       toast(e.message, "error");
     } finally {
       btn.disabled = false;
     }
   });
-
-  api("/api/features").then((f) => {
-    if (!f.auto_apply_enabled) {
-      document.getElementById("btn-nav-auto-apply")?.classList.add("hidden");
+  document.getElementById("btn-nav-run")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-nav-run");
+    if (btn?.disabled) return;
+    btn.disabled = true;
+    try {
+      await triggerFullPipeline(7);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      btn.disabled = false;
     }
-  }).catch(() => {});
+  });
 }
 
 function mountShell(activePage) {

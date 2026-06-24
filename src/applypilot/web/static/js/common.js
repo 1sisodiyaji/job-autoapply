@@ -76,7 +76,30 @@ async function getApplyModel() {
   }
 }
 
-/** Global auto-apply trigger — used by navbar "Start Now" button */
+/** Email ranked job list only (no pipeline). */
+async function sendEmailReport(minScore = 7) {
+  const r = await api(`/api/report/send?min_score=${minScore}`, { method: "POST" });
+  toast(`Email sent to ${r.to} (${r.jobs} jobs, ${r.tailored_yes} tailored)`);
+  return r;
+}
+
+/** Start full pipeline: discover → score → tailor → pdf → email */
+async function triggerFullPipeline(minScore = 7) {
+  if (!confirm("Run full pipeline (fetch, rank, tailor CVs, email report)? This may take a while.")) return;
+  await api("/api/pipeline/run", {
+    method: "POST",
+    body: JSON.stringify({
+      stages: ["discover", "enrich", "score", "tailor", "pdf", "report"],
+      min_score: minScore,
+      workers: 1,
+      validation: "lenient",
+    }),
+  });
+  toast("Pipeline started — check Dashboard for progress");
+  if (location.pathname !== "/") location.href = "/";
+}
+
+/** Global auto-apply trigger (legacy — hidden when disabled) */
 async function triggerAutoApply(minScore = 7) {
   const q = await api(`/api/apply/queue?min_score=${minScore}`);
   if (!q.count) {

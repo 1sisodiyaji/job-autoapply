@@ -282,7 +282,10 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 
 def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str) -> tuple[int, int]:
     """Store JobSpy DataFrame results into the DB. Returns (new, existing)."""
+    from applypilot.roles import active_role
+
     now = datetime.now(timezone.utc).isoformat()
+    search_role = active_role()
     new = 0
     existing = 0
 
@@ -332,10 +335,10 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str) -> tup
         try:
             conn.execute(
                 "INSERT INTO jobs (url, title, salary, description, location, site, strategy, discovered_at, "
-                "full_description, application_url, detail_scraped_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "full_description, application_url, detail_scraped_at, search_role) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (url, title, salary, description, location_str, site_label, strategy, now,
-                 full_description, apply_url, detail_scraped_at),
+                 full_description, apply_url, detail_scraped_at, search_role),
             )
             new += 1
         except sqlite3.IntegrityError:
@@ -632,7 +635,7 @@ def _full_crawl(
 
 
 def _cap_total_jobs(max_jobs: int) -> int:
-    """Keep only the newest *max_jobs* rows in the jobs table."""
+    """Keep only the newest *max_jobs* rows — never remove applied, skipped, or scored jobs."""
     if max_jobs <= 0:
         return 0
 
@@ -642,10 +645,14 @@ def _cap_total_jobs(max_jobs: int) -> int:
         return 0
 
     overflow = total - max_jobs
-    conn.execute(
+    cur = conn.execute(
         """
         DELETE FROM jobs WHERE url IN (
             SELECT url FROM jobs
+            WHERE applied_at IS NULL
+              AND (apply_status IS NULL OR apply_status NOT IN ('applied', 'skipped'))
+              AND fit_score IS NULL
+              AND tailored_resume_path IS NULL
             ORDER BY discovered_at ASC
             LIMIT ?
         )
@@ -653,8 +660,10 @@ def _cap_total_jobs(max_jobs: int) -> int:
         (overflow,),
     )
     conn.commit()
-    log.info("Capped job list to %d (removed %d oldest)", max_jobs, overflow)
-    return overflow
+    removed = cur.rowcount
+    if removed:
+        log.info("Capped job list to ~%d (removed %d unprocessed oldest)", max_jobs, removed)
+    return removed
 
 
 # -- Public entry point ------------------------------------------------------

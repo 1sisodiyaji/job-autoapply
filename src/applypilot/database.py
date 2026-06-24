@@ -137,6 +137,12 @@ def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
     # Run migrations for any columns added after initial schema
     ensure_columns(conn)
 
+    # Backfill legacy rows without a role tag
+    conn.execute(
+        "UPDATE jobs SET search_role = 'backend' WHERE search_role IS NULL OR search_role = ''"
+    )
+    conn.commit()
+
     return conn
 
 
@@ -180,6 +186,7 @@ _ALL_COLUMNS: dict[str, str] = {
     "apply_duration_ms": "INTEGER",
     "apply_task_id": "TEXT",
     "verification_confidence": "TEXT",
+    "search_role": "TEXT",
 }
 
 
@@ -219,6 +226,16 @@ def ensure_columns(conn: sqlite3.Connection | None = None) -> list[str]:
     return added
 
 
+def _role_clause(extra_params: list | None = None) -> tuple[str, list]:
+    """SQL AND clause restricting rows to the active search role."""
+    from applypilot.roles import sql_role_filter
+    sql, params = sql_role_filter()
+    if extra_params is not None:
+        extra_params.extend(params)
+        return f" AND {sql}", extra_params
+    return f" AND {sql}", params
+
+
 def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     """Return job counts by pipeline stage.
 
@@ -237,92 +254,60 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     if conn is None:
         conn = get_connection()
 
+    role_and, role_params = _role_clause()
     stats: dict = {}
 
-    # Total jobs
-    stats["total"] = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    # Total jobs (active role only)
+    stats["total"] = conn.execute(
+        f"SELECT COUNT(*) FROM jobs WHERE 1=1{role_and}", role_params
+    ).fetchone()[0]
 
     # By site breakdown
     rows = conn.execute(
-        "SELECT site, COUNT(*) as cnt FROM jobs GROUP BY site ORDER BY cnt DESC"
+        f"SELECT site, COUNT(*) as cnt FROM jobs WHERE 1=1{role_and} GROUP BY site ORDER BY cnt DESC",
+        role_params,
     ).fetchall()
     stats["by_site"] = [(row[0], row[1]) for row in rows]
 
-    # Enrichment stage
-    stats["pending_detail"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL"
-    ).fetchone()[0]
+    def _count(where: str) -> int:
+        return conn.execute(f"SELECT COUNT(*) FROM jobs WHERE {where}{role_and}", role_params).fetchone()[0]
 
-    stats["with_description"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE full_description IS NOT NULL"
-    ).fetchone()[0]
+    stats["pending_detail"] = _count("detail_scraped_at IS NULL")
+    stats["with_description"] = _count("full_description IS NOT NULL")
+    stats["detail_errors"] = _count("detail_error IS NOT NULL")
+    stats["scored"] = _count("fit_score IS NOT NULL")
+    stats["unscored"] = _count("full_description IS NOT NULL AND fit_score IS NULL")
 
-    stats["detail_errors"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE detail_error IS NOT NULL"
-    ).fetchone()[0]
-
-    # Scoring stage
-    stats["scored"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE fit_score IS NOT NULL"
-    ).fetchone()[0]
-
-    stats["unscored"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE full_description IS NOT NULL AND fit_score IS NULL"
-    ).fetchone()[0]
-
-    # Score distribution
     dist_rows = conn.execute(
-        "SELECT fit_score, COUNT(*) as cnt FROM jobs "
-        "WHERE fit_score IS NOT NULL "
-        "GROUP BY fit_score ORDER BY fit_score DESC"
+        f"SELECT fit_score, COUNT(*) as cnt FROM jobs "
+        f"WHERE fit_score IS NOT NULL{role_and} "
+        f"GROUP BY fit_score ORDER BY fit_score DESC",
+        role_params,
     ).fetchall()
     stats["score_distribution"] = [(row[0], row[1]) for row in dist_rows]
 
-    # Tailoring stage
-    stats["tailored"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE tailored_resume_path IS NOT NULL"
-    ).fetchone()[0]
-
-    stats["untailored_eligible"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE fit_score >= 7 AND full_description IS NOT NULL "
-        "AND tailored_resume_path IS NULL"
-    ).fetchone()[0]
-
-    stats["tailor_exhausted"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE COALESCE(tailor_attempts, 0) >= 5 "
-        "AND tailored_resume_path IS NULL"
-    ).fetchone()[0]
-
-    # Cover letter stage
-    stats["with_cover_letter"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE cover_letter_path IS NOT NULL"
-    ).fetchone()[0]
-
-    stats["cover_exhausted"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE COALESCE(cover_attempts, 0) >= 5 "
-        "AND (cover_letter_path IS NULL OR cover_letter_path = '')"
-    ).fetchone()[0]
-
-    # Application stage
-    stats["applied"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE applied_at IS NOT NULL"
-    ).fetchone()[0]
-
-    stats["apply_errors"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE apply_error IS NOT NULL"
-    ).fetchone()[0]
-
-    stats["ready_to_apply"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE tailored_resume_path IS NOT NULL "
-        "AND applied_at IS NULL "
+    stats["tailored"] = _count("tailored_resume_path IS NOT NULL")
+    stats["untailored_eligible"] = _count(
+        "fit_score >= 7 AND full_description IS NOT NULL AND tailored_resume_path IS NULL"
+    )
+    stats["tailor_exhausted"] = _count(
+        "COALESCE(tailor_attempts, 0) >= 5 AND tailored_resume_path IS NULL"
+    )
+    stats["with_cover_letter"] = _count("cover_letter_path IS NOT NULL")
+    stats["cover_exhausted"] = _count(
+        "COALESCE(cover_attempts, 0) >= 5 AND (cover_letter_path IS NULL OR cover_letter_path = '')"
+    )
+    stats["applied"] = _count("applied_at IS NOT NULL")
+    stats["apply_errors"] = _count("apply_error IS NOT NULL")
+    stats["ready_to_apply"] = _count(
+        "tailored_resume_path IS NOT NULL AND applied_at IS NULL "
         "AND application_url IS NOT NULL "
         "AND (apply_status IS NULL OR apply_status = 'failed')"
-    ).fetchone()[0]
+    )
+    stats["skipped"] = _count("apply_status = 'skipped'")
+
+    from applypilot.roles import active_role
+    stats["active_role"] = active_role()
 
     return stats
 
@@ -357,7 +342,7 @@ def count_auto_apply_queue(min_score: int = 7, conn: sqlite3.Connection | None =
 
 
 def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
-               site: str, strategy: str) -> tuple[int, int]:
+               site: str, strategy: str, search_role: str | None = None) -> tuple[int, int]:
     """Store discovered jobs, skipping duplicates by URL.
 
     Args:
@@ -373,16 +358,20 @@ def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
     new = 0
     existing = 0
 
+    if search_role is None:
+        from applypilot.roles import active_role
+        search_role = active_role()
+
     for job in jobs:
         url = job.get("url")
         if not url:
             continue
         try:
             conn.execute(
-                "INSERT INTO jobs (url, title, salary, description, location, site, strategy, discovered_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO jobs (url, title, salary, description, location, site, strategy, discovered_at, search_role) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (url, job.get("title"), job.get("salary"), job.get("description"),
-                 job.get("location"), site, strategy, now),
+                 job.get("location"), site, strategy, now, search_role),
             )
             new += 1
         except sqlite3.IntegrityError:
@@ -410,8 +399,12 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
     if conn is None:
         conn = get_connection()
 
+    from applypilot.roles import sql_role_filter
+    role_sql, role_params = sql_role_filter()
+
     conditions = {
         "discovered": "1=1",
+        "all": "1=1",
         "pending_detail": "detail_scraped_at IS NULL",
         "enriched": "full_description IS NOT NULL",
         "pending_score": "full_description IS NOT NULL AND fit_score IS NULL",
@@ -427,17 +420,19 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
             "AND (apply_status IS NULL OR apply_status = 'failed')"
         ),
         "applied": "applied_at IS NOT NULL",
+        "skipped": "apply_status = 'skipped'",
     }
 
     where = conditions.get(stage, "1=1")
     params: list = []
 
-    if "?" in where and min_score is not None:
-        params.append(min_score)
-    elif "?" in where:
-        params.append(7)  # default min_score
+    if "?" in where:
+        params.append(min_score if min_score is not None else 7)
 
-    if min_score is not None and "fit_score" not in where and stage in ("scored", "tailored", "applied"):
+    where = f"({where}) AND {role_sql}"
+    params.extend(role_params)
+
+    if min_score is not None and "fit_score" not in conditions.get(stage, "") and stage in ("scored", "tailored", "applied", "skipped"):
         where += " AND fit_score >= ?"
         params.append(min_score)
 

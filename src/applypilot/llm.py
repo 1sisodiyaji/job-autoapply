@@ -22,8 +22,8 @@ log = logging.getLogger(__name__)
 # Provider detection
 # ---------------------------------------------------------------------------
 
-_DEFAULT_LOCAL_URL = "http://127.0.0.1:12434/engines/v1"
-_DEFAULT_LOCAL_MODEL = "ai/smollm2"
+_DEFAULT_LOCAL_URL = "http://127.0.0.1:11434/v1"
+_DEFAULT_LOCAL_MODEL = "smollm2:latest"
 
 
 def _is_local_provider(provider: str, local_url: str, base_url: str = "") -> bool:
@@ -391,6 +391,8 @@ def get_provider_info() -> dict[str, str]:
     if _is_local_provider(provider, os.environ.get("LLM_URL", ""), base_url):
         if "12434" in base_url or "engines/v1" in base_url:
             name = "docker-model"
+        elif "11434" in base_url or provider == "ollama":
+            name = "ollama"
         else:
             name = "local"
     elif "generativelanguage" in base_url:

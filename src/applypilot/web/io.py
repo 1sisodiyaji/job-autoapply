@@ -27,6 +27,7 @@ _SECRET_KEYS = frozenset({
     "OPENAI_API_KEY",
     "CAPSOLVER_API_KEY",
     "LLM_API_KEY",
+    "SMTP_PASSWORD",
     "password",
 })
 
@@ -110,9 +111,12 @@ def write_profile(data: dict[str, Any]) -> Path:
 
 def read_searches() -> dict[str, Any]:
     """Load searches.yaml or return a minimal default."""
+    from applypilot.search_format import normalize_searches
+
     ensure_dirs()
     if SEARCH_CONFIG_PATH.exists():
-        return yaml.safe_load(SEARCH_CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        data = yaml.safe_load(SEARCH_CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        return normalize_searches(data)
     return {
         "defaults": {
             "location": "Remote",
@@ -156,7 +160,12 @@ def read_searches() -> dict[str, Any]:
 
 def write_searches(data: dict[str, Any]) -> Path:
     """Persist search configuration to searches.yaml."""
+    from applypilot.roles import active_role, snapshot_role_search
+    from applypilot.search_format import normalize_searches
+
     ensure_dirs()
+    data = normalize_searches(dict(data))
+    snapshot_role_search(data, active_role())
     SEARCH_CONFIG_PATH.write_text(
         yaml.dump(data, default_flow_style=False, allow_unicode=True, sort_keys=False),
         encoding="utf-8",

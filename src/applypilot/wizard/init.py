@@ -10,6 +10,7 @@ Interactive flow that creates ~/.applypilot/ with:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -265,8 +266,8 @@ def _setup_ai_features() -> None:
         env_lines.append(f"OPENAI_API_KEY={api_key}")
         env_lines.append(f"LLM_MODEL={model}")
     elif provider == "local":
-        url = Prompt.ask("Local LLM endpoint URL", default="http://localhost:8080/v1")
-        model = Prompt.ask("Model name", default="local-model")
+        url = Prompt.ask("Local LLM endpoint URL", default="http://localhost:11434/v1")
+        model = Prompt.ask("Model name", default="smollm2:latest")
         env_lines.append(f"LLM_URL={url}")
         env_lines.append(f"LLM_MODEL={model}")
 
@@ -280,25 +281,32 @@ def _setup_ai_features() -> None:
 # ---------------------------------------------------------------------------
 
 def _setup_auto_apply() -> None:
-    """Configure autonomous job application (requires Claude Code CLI)."""
+    """Configure autonomous job application (browser-use + local Ollama)."""
     console.print(Panel(
         "[bold]Step 5: Auto-Apply (optional)[/bold]\n"
         "ApplyPilot can autonomously fill and submit job applications\n"
-        "using Claude Code as the browser agent."
+        "using browser-use and your local Ollama model."
     ))
 
     if not Confirm.ask("Enable autonomous job applications?", default=True):
         console.print("[dim]You can apply manually using the tailored resumes ApplyPilot generates.[/dim]")
         return
 
-    # Check for Claude Code CLI
-    if shutil.which("claude"):
-        console.print("[green]Claude Code CLI detected.[/green]")
+    try:
+        import browser_use  # noqa: F401
+        console.print("[green]browser-use package detected.[/green]")
+    except ImportError:
+        console.print(
+            "[yellow]browser-use not installed.[/yellow]\n"
+            "Run [bold]pip install -e .[/bold] after setup — auto-apply needs browser-use."
+        )
+
+    llm_url = os.environ.get("LLM_URL", "")
+    if llm_url or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY"):
+        console.print("[green]LLM configured for auto-apply.[/green]")
     else:
         console.print(
-            "[yellow]Claude Code CLI not found on PATH.[/yellow]\n"
-            "Install it from: [bold]https://claude.ai/code[/bold]\n"
-            "Auto-apply won't work until Claude Code is installed."
+            "[yellow]No LLM in .env yet.[/yellow] Set LLM_URL=http://localhost:11434/v1 and LLM_MODEL=smollm2:latest"
         )
 
     # Optional: CapSolver for CAPTCHAs
@@ -380,7 +388,7 @@ def run_wizard() -> None:
     if tier == 1:
         unlock_hint = "\n[dim]To unlock Tier 2: configure an LLM API key (re-run [bold]applypilot init[/bold]).[/dim]"
     elif tier == 2:
-        unlock_hint = "\n[dim]To unlock Tier 3: install Claude Code CLI + Chrome.[/dim]"
+        unlock_hint = "\n[dim]To unlock Tier 3: pip install browser-use + Ollama running (LLM_URL in .env).[/dim]"
 
     console.print(
         Panel.fit(

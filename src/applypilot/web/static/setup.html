@@ -135,7 +135,7 @@
       <div class="tab-panel hidden space-y-6" id="panel-settings">
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
           <h2 class="font-semibold mb-2">LLM &amp; API Keys</h2>
-          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env — pipeline and auto-apply use <strong>Docker Model Runner</strong> (smollm2) via Playwright MCP. Run <code class="text-xs">docker model pull ai/smollm2</code> once, then set <code class="text-xs">LLM_URL=http://127.0.0.1:12434/engines/v1</code>.</p>
+          <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">Saved to ~/.applypilot/.env — scoring/tailoring and auto-apply use <strong>Ollama</strong> via <strong>browser-use</strong>. Example: <code class="text-xs">LLM_URL=http://localhost:11434/v1</code>, <code class="text-xs">LLM_MODEL=gemma3:4b</code>, <code class="text-xs">AUTO_APPLY_ENABLED=1</code>.</p>
           <div class="grid grid-cols-1 gap-4" id="form-settings"></div>
           <button id="btn-save-settings" class="mt-4 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">Save Settings</button>
         </div>
@@ -465,19 +465,26 @@
 
     const SETTING_KEYS = [
       ["LLM_PROVIDER", "LLM Provider (local | gemini | openai)"],
-      ["LLM_URL", "Local LLM URL (Docker Model Runner)"],
+      ["LLM_URL", "Ollama URL (e.g. http://localhost:11434/v1)"],
+      ["APPLY_ENGINE", "Auto-apply engine: browser_use (default) or mcp"],
       ["LLM_MODEL", "Model name (e.g. ai/smollm2)"],
       ["LLM_TIMEOUT", "LLM timeout per request (seconds, e.g. 900)"],
       ["LLM_DELAY_SECONDS", "Buffer between AI scores (seconds, e.g. 15)"],
       ["GEMINI_API_KEY", "Gemini API Key (optional cloud fallback)"],
       ["OPENAI_API_KEY", "OpenAI API Key (optional cloud fallback)"],
-      ["USE_BASE_RESUME", "Use My CV for all jobs (1 = yes)"],
-      ["AUTO_APPLY_ENABLED", "Show auto-apply buttons (1 = on, 0 = hide)"],
+      ["USE_BASE_RESUME", "Use preset CV only (0 = AI tailor per job, recommended)"],
+      ["EMAIL_REPORT_ENABLED", "Email ranked list after pipeline (1 = on)"],
+      ["SMTP_HOST", "SMTP host (Gmail: smtp.gmail.com)"],
+      ["SMTP_PORT", "SMTP port (587)"],
+      ["SMTP_USER", "SMTP login email"],
+      ["SMTP_PASSWORD", "SMTP password (Gmail app password)"],
+      ["REPORT_EMAIL_TO", "Send reports to this email"],
       ["AUTOPILOT_ENABLED", "Full loop: pipeline + apply (1 = on)"],
       ["AUTOPILOT_RESTART_WHEN_DONE", "After apply, clear DB and fetch new jobs (1 = on)"],
       ["AUTOPILOT_COOLDOWN_SECONDS", "Seconds between autopilot cycles (e.g. 120)"],
       ["SCHEDULE_CLEAR_BEFORE_RUN", "Clear job DB at start of each cycle (1 = fresh fetch)"],
-      ["SCHEDULE_PIPELINE_STAGES", "Stages: discover,enrich,score,tailor,pdf"],
+      ["SCHEDULE_RUN_ON_STARTUP", "Run pipeline when server starts (0 = keep DB on restart)"],
+      ["SCHEDULE_PIPELINE_STAGES", "Stages: discover,enrich,score,tailor (preset CV) or add ,pdf for AI mode"],
       ["CAPSOLVER_API_KEY", "CapSolver API Key (auto-apply CAPTCHAs)"],
     ];
 

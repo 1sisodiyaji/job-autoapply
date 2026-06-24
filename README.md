@@ -1,6 +1,38 @@
 # ApplyPilot
 
-AI-powered job pipeline: discover jobs (JobSpy), score fit, tailor resumes, export PDFs, auto-apply.
+Fetch jobs for your role, rank them against your CV, AI-tailor a resume per job (or mark **No**), then **email you the ranked list** with PDF attachments.
+
+Config and data: `~/.applypilot/` (SQLite DB, profile, resume, `.env`).
+
+## Flow
+
+1. **Discover** — JobSpy from `searches.yaml` (your role & constraints)
+2. **Score** — local LLM ranks fit 1–10 vs your CV
+3. **Tailor** — new resume per eligible job; failed jobs show **No** in report
+4. **PDF** — tailored resumes converted to PDF
+5. **Email** — ranked table sent to `REPORT_EMAIL_TO` with PDFs attached
+
+## Email setup (Gmail)
+
+```env
+EMAIL_REPORT_ENABLED=1
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=you@gmail.com
+SMTP_PASSWORD=your-16-char-app-password
+REPORT_EMAIL_TO=you@gmail.com
+```
+
+Create an app password: Google Account → Security → 2-Step Verification → App passwords.
+
+## Commands
+
+```bash
+applypilot serve              # Web UI http://127.0.0.1:8080
+applypilot run discover enrich score tailor pdf report
+applypilot report             # Email current ranked list only
+```
+
 
 Config and data live in:
 
@@ -9,12 +41,39 @@ Config and data live in:
 
 Profile, resume, searches, SQLite DB, and `.env` are stored there.
 
+### Data storage (persists across server restarts)
+
+| What | Path | Format |
+|------|------|--------|
+| **Jobs database** | `~/.applypilot/applypilot.db` | **SQLite** (only DB supported) |
+| Profile | `~/.applypilot/profile.json` | JSON |
+| Resume | `~/.applypilot/resume.txt` / `resume.pdf` | text / PDF |
+| Search config | `~/.applypilot/searches.yaml` | YAML |
+| Settings | `~/.applypilot/.env` | env |
+| Apply logs | `~/.applypilot/logs/` | text |
+
+Jobs (scores, CV assignment, apply status) live in **SQLite** on disk. Restarting `applypilot serve` does **not** delete the DB by itself.
+
+If stats jump to **0** after restart, check `~/.applypilot/.env`:
+
+- `SCHEDULE_CLEAR_BEFORE_RUN=1` — **deletes all jobs** before each scheduled run
+- `SCHEDULE_RUN_ON_STARTUP=1` — runs the full pipeline immediately when the server starts
+
+**Keep data on restart (recommended):**
+
+```env
+SCHEDULE_CLEAR_BEFORE_RUN=0
+SCHEDULE_RUN_ON_STARTUP=0
+SCHEDULE_ENABLED=1   # still runs every N hours, without wiping first
+```
+
+Override data directory: `APPLYPILOT_DIR=/path/to/data` (default `~/.applypilot`).
+
 ## Prerequisites
 
 - Python 3.11+
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) with **Model Runner** enabled (for local LLM)
-- Google Chrome (required for auto-apply)
-- Node.js 18+ / `npx` (required for auto-apply — Playwright MCP)
+- [Ollama](https://ollama.com/) running locally (`ollama pull gemma3:4b` or your model)
+- Google Chrome (optional — browser-use can use bundled Chromium)
 
 ## Setup
 
@@ -168,18 +227,20 @@ applypilot run discover enrich score tailor pdf --min-score 7 --validation lenie
 applypilot run all --min-score 7 --validation lenient
 ```
 
-### Auto-apply (Tier 3 — LLM + Chrome + Node.js)
+### Auto-apply (Tier 3 — browser-use + Ollama)
 
-```powershell
+Requires tailored resume PDFs and `AUTO_APPLY_ENABLED=1` in `~/.applypilot/.env`.
+
+```bash
+source .venv/bin/activate
+ollama serve   # if not already running
 applypilot apply --min-score 7
 applypilot apply --continuous    # keep applying as jobs become ready
+applypilot apply --dry-run --url "https://jobs.lever.co/..."  # test one job
 ```
 
-Windows shortcut:
-
-```powershell
-.\scripts\run.ps1 apply-all
-```
+Uses **browser-use** with your **local Ollama** model (`LLM_MODEL`, default from `.env`).
+Legacy Playwright MCP: set `APPLY_ENGINE=mcp` (needs Chrome + npx).
 
 ### Individual stages
 

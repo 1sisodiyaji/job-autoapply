@@ -34,6 +34,7 @@ build/
 .idea/
 *.swp
 *.swo
+src/applypilot/web/ui/node_modules/
 
 # OS
 .DS_Store

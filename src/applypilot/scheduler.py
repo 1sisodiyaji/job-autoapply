@@ -16,6 +16,7 @@ from applypilot.config import (
     schedule_enabled,
     schedule_interval_hours,
     schedule_min_score,
+    schedule_run_on_startup,
     scheduled_pipeline_stages,
 )
 
@@ -206,8 +207,11 @@ def start_scheduler() -> None:
 
     _thread = threading.Thread(target=_scheduler_loop, daemon=True, name="pipeline-scheduler")
     _thread.start()
-    log.info("Running initial scheduled pipeline")
-    run_scheduled_pipeline_now()
+    if schedule_run_on_startup():
+        log.info("Running initial scheduled pipeline (SCHEDULE_RUN_ON_STARTUP=1)")
+        run_scheduled_pipeline_now()
+    else:
+        log.info("Scheduler started — jobs kept in DB; next run after interval (or Run Now)")
 
 
 def stop_scheduler() -> None:

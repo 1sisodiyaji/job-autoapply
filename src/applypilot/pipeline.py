@@ -32,15 +32,16 @@ console = Console()
 # Stage definitions
 # ---------------------------------------------------------------------------
 
-STAGE_ORDER = ("discover", "enrich", "score", "tailor", "cover", "pdf")
+STAGE_ORDER = ("discover", "enrich", "score", "tailor", "cover", "pdf", "report")
 
 STAGE_META: dict[str, dict] = {
     "discover": {"desc": "Job discovery (JobSpy + Workday + smart extract)"},
     "enrich":   {"desc": "Detail enrichment (full descriptions + apply URLs)"},
-    "score":    {"desc": "LLM scoring (fit 1-10)"},
-    "tailor":   {"desc": "Resume tailoring (LLM + validation)"},
+    "score":    {"desc": "LLM scoring (fit 1-10 vs your CV & role)"},
+    "tailor":   {"desc": "AI tailored resume per job (or mark failed)"},
     "cover":    {"desc": "Cover letter generation"},
-    "pdf":      {"desc": "PDF conversion (tailored resumes + cover letters)"},
+    "pdf":      {"desc": "PDF conversion (tailored resumes)"},
+    "report":   {"desc": "Email ranked job list + tailored CV status"},
 }
 
 # Upstream dependency: a stage only finishes when its upstream is done AND
@@ -51,7 +52,8 @@ _UPSTREAM: dict[str, str | None] = {
     "score":    "enrich",
     "tailor":   "score",
     "cover":    "tailor",
-    "pdf":      "cover",
+    "pdf":      "tailor",
+    "report":   "pdf",
 }
 
 
@@ -172,6 +174,22 @@ def _run_pdf() -> dict:
         return {"status": f"error: {e}"}
 
 
+def _run_report(min_score: int = 7) -> dict:
+    """Stage: Email ranked jobs + tailored CV yes/no."""
+    try:
+        from applypilot.config import report_email_enabled
+        from applypilot.report.email import send_job_report_email
+
+        if not report_email_enabled():
+            log.info("Email report skipped (EMAIL_REPORT_ENABLED=0)")
+            return {"status": "skipped", "reason": "email disabled"}
+        result = send_job_report_email(min_score=min_score)
+        return {"status": "ok", **result}
+    except Exception as e:
+        log.error("Email report failed: %s", e)
+        return {"status": f"error: {e}"}
+
+
 # Map stage names to their runner functions
 _STAGE_RUNNERS: dict[str, callable] = {
     "discover": _run_discover,
@@ -180,6 +198,7 @@ _STAGE_RUNNERS: dict[str, callable] = {
     "tailor":   _run_tailor,
     "cover":    _run_cover,
     "pdf":      _run_pdf,
+    "report":   _run_report,
 }
 
 
@@ -363,6 +382,8 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
             if name in ("tailor", "cover"):
                 kwargs["min_score"] = min_score
                 kwargs["validation_mode"] = validation_mode
+            if name == "report":
+                kwargs["min_score"] = min_score
             if name in ("discover", "enrich"):
                 kwargs["workers"] = workers
             result = runner(**kwargs)

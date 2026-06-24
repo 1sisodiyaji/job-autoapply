@@ -1,0 +1,40 @@
+# Role-specific job search — resumes in data/backend/ and data/frontend/
+# Each role has its own queries, locations, boards, and title filters.
+
+backend:
+  label: Backend
+  target_role: Backend Engineer
+  boards:
+    - indeed
+    - linkedin
+  locations:
+    - Remote | true
+    - India | false
+  queries:
+    - Backend Engineer Python | 1
+    - Node.js API Developer | 1
+    - Software Engineer Backend | 1
+  title_must_contain:
+    - backend
+    - python
+    - node
+    - api
+
+frontend:
+  label: Frontend
+  target_role: React Frontend Developer
+  boards:
+    - indeed
+    - linkedin
+  locations:
+    - Remote | true
+    - India | false
+  queries:
+    - React Frontend Developer | 1
+    - Frontend Engineer TypeScript | 1
+    - UI Engineer React | 1
+  title_must_contain:
+    - react
+    - frontend
+    - ui
+    - typescript

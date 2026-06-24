@@ -190,7 +190,7 @@ def apply(
 
     # --- Full apply mode ---
 
-    # Check 1: Tier 3 required (LLM + Chrome + Playwright MCP)
+    # Check 1: Tier 3 required (LLM + browser-use)
     check_tier(3, "auto-apply")
 
     # Check 2: Profile exists
@@ -473,6 +473,25 @@ def assign_resume(
     )
 
 
+@app.command("report")
+def report_cmd(
+    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score to include."),
+) -> None:
+    """Email ranked job list with tailored CV yes/no."""
+    _bootstrap()
+    from applypilot.report.email import send_job_report_email
+
+    try:
+        result = send_job_report_email(min_score=min_score)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(code=1)
+    console.print(
+        f"[green]Report sent to {result['to']}[/green] — "
+        f"{result['jobs']} jobs ({result['tailored_yes']} tailored, {result['tailored_no']} no)"
+    )
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", "-h", help="Host to bind."),
@@ -554,34 +573,42 @@ def doctor() -> None:
         model = os.environ.get("LLM_MODEL", "gpt-4o-mini")
         results.append(("LLM API key", ok_mark, f"OpenAI ({model})"))
     elif has_local:
-        model = os.environ.get("LLM_MODEL", "ai/smollm2")
-        results.append(("LLM API key", ok_mark, f"Local ({model}): {os.environ.get('LLM_URL')}"))
+        model = os.environ.get("LLM_MODEL", "gemma3:4b")
+        results.append(("LLM API key", ok_mark, f"Ollama/local ({model}): {os.environ.get('LLM_URL')}"))
     else:
         results.append(("LLM API key", fail_mark,
-                        "Set LLM_URL in ~/.applypilot/.env (Docker Model Runner) or GEMINI_API_KEY"))
+                        "Set LLM_URL in ~/.applypilot/.env (Ollama) or GEMINI_API_KEY"))
 
-    # --- Tier 3 checks (auto-apply: Docker LLM + Playwright MCP + Chrome) ---
+    # --- Tier 3 checks (auto-apply: browser-use + Ollama) ---
     apply_model = resolve_apply_model("")
     if has_gemini or has_openai or has_local:
         results.append(("Auto-apply model", ok_mark, apply_model))
     else:
         results.append(("Auto-apply model", fail_mark, "Configure LLM_URL or API key first"))
 
-    # Chrome
-    try:
-        chrome_path = get_chrome_path()
-        results.append(("Chrome/Chromium", ok_mark, chrome_path))
-    except FileNotFoundError:
-        results.append(("Chrome/Chromium", fail_mark,
-                        "Install Chrome or set CHROME_PATH env var (needed for auto-apply)"))
-
-    # Node.js / npx (for Playwright MCP)
-    npx_bin = shutil.which("npx")
-    if npx_bin:
-        results.append(("Node.js (npx)", ok_mark, npx_bin))
+    from applypilot.config import apply_engine
+    if apply_engine() == "mcp":
+        npx_bin = shutil.which("npx")
+        if npx_bin:
+            results.append(("Node.js (npx)", ok_mark, npx_bin))
+        else:
+            results.append(("Node.js (npx)", fail_mark, "Needed for APPLY_ENGINE=mcp"))
+        try:
+            chrome_path = get_chrome_path()
+            results.append(("Chrome/Chromium", ok_mark, chrome_path))
+        except FileNotFoundError:
+            results.append(("Chrome/Chromium", fail_mark, "Install Chrome or set CHROME_PATH"))
     else:
-        results.append(("Node.js (npx)", fail_mark,
-                        "Install Node.js 18+ from nodejs.org (needed for auto-apply)"))
+        try:
+            import browser_use  # noqa: F401
+            results.append(("browser-use", ok_mark, "installed (auto-apply engine)"))
+        except ImportError:
+            results.append(("browser-use", fail_mark, "pip install -e ."))
+        try:
+            chrome_path = get_chrome_path()
+            results.append(("Chrome/Chromium", warn_mark, f"optional — {chrome_path}"))
+        except FileNotFoundError:
+            results.append(("Chrome/Chromium", warn_mark, "optional — uses bundled Chromium if missing"))
 
     # CapSolver (optional)
     capsolver = os.environ.get("CAPSOLVER_API_KEY")
@@ -609,9 +636,9 @@ def doctor() -> None:
 
     if tier == 1:
         console.print("[dim]  → Tier 2 unlocks: scoring, tailoring, cover letters (needs LLM API key)[/dim]")
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs LLM + Chrome + Node.js / Playwright MCP)[/dim]")
+        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Ollama + browser-use)[/dim]")
     elif tier == 2:
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs LLM + Chrome + Node.js / Playwright MCP)[/dim]")
+        console.print("[dim]  → Tier 3 unlocks: auto-apply (pip install browser-use + Ollama running)[/dim]")
 
     console.print()
 

@@ -29,6 +29,7 @@ from applypilot.web.logs import clear_logs, get_logs, install_web_logging
 log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+REACT_APP_DIR = STATIC_DIR / "app"
 
 # Background task state (in-memory only; pipeline data stays in core files/DB)
 _state_lock = threading.Lock()
@@ -91,6 +92,10 @@ class ApplyAllPayload(BaseModel):
     workers: int = 1
 
 
+class RolePayload(BaseModel):
+    role: str
+
+
 # ---------------------------------------------------------------------------
 # App factory
 # ---------------------------------------------------------------------------
@@ -105,6 +110,8 @@ def create_app() -> FastAPI:
         ensure_dirs()
         init_db()
         install_web_logging()
+        from applypilot.roles import ensure_role_profiles
+        ensure_role_profiles()
         from applypilot.scheduler import start_scheduler
         start_scheduler()
 
@@ -115,21 +122,18 @@ def create_app() -> FastAPI:
 
     # --- Static pages ---
 
-    @app.get("/", response_class=HTMLResponse)
-    def page_dashboard() -> FileResponse:
+    def _spa_index() -> FileResponse:
+        react_index = REACT_APP_DIR / "index.html"
+        if react_index.is_file():
+            return FileResponse(react_index)
         return FileResponse(STATIC_DIR / "index.html")
 
-    @app.get("/setup", response_class=HTMLResponse)
-    def page_setup() -> FileResponse:
-        return FileResponse(STATIC_DIR / "setup.html")
-
+    @app.get("/", response_class=HTMLResponse)
     @app.get("/jobs", response_class=HTMLResponse)
-    def page_jobs() -> FileResponse:
-        return FileResponse(STATIC_DIR / "jobs.html")
-
+    @app.get("/setup", response_class=HTMLResponse)
     @app.get("/jobspy", response_class=HTMLResponse)
-    def page_jobspy() -> FileResponse:
-        return FileResponse(STATIC_DIR / "jobspy.html")
+    def page_spa() -> FileResponse:
+        return _spa_index()
 
     @app.get("/api/jobspy/schema")
     def api_jobspy_schema() -> dict[str, Any]:
@@ -166,6 +170,21 @@ def create_app() -> FastAPI:
         }
 
     # --- Profile (file I/O) ---
+
+    @app.get("/api/role")
+    def api_get_role() -> dict[str, Any]:
+        from applypilot.roles import get_role_state
+        return get_role_state()
+
+    @app.post("/api/role")
+    def api_set_role(payload: RolePayload) -> dict[str, Any]:
+        from applypilot.roles import activate_role
+        try:
+            return activate_role(payload.role)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
     @app.get("/api/profile")
     def api_get_profile() -> dict[str, Any]:
@@ -260,7 +279,7 @@ def create_app() -> FastAPI:
             "local_llm": {"reachable": False, "models": []},
         }
 
-        if info["provider"] in ("local", "docker-model"):
+        if info["provider"] in ("local", "docker-model", "ollama"):
             try:
                 resp = httpx.get(f"{info['base_url']}/models", timeout=5.0)
                 resp.raise_for_status()
@@ -282,11 +301,25 @@ def create_app() -> FastAPI:
 
     @app.get("/api/stats")
     def api_stats() -> dict[str, Any]:
+        from applypilot.scoring.base_resume import use_base_resume
+
         stats = get_stats()
-        tailored = get_jobs_by_stage(stage="tailored", limit=0)
-        stats["pdf_ready"] = sum(
-            1 for j in tailored if _attach_resume_pdf(j).get("tailored_resume_pdf")
+        stats["use_base_resume"] = use_base_resume()
+        stats["cv_assigned"] = stats["tailored"]
+        stats["ready_to_apply"] = stats.get("ready_to_apply", 0)
+        stats["applied"] = stats.get("applied", 0)
+        stats["skipped"] = stats.get("skipped", 0)
+        stats["pending_action"] = max(
+            0,
+            stats["total"] - stats["applied"] - stats["skipped"],
         )
+        if use_base_resume():
+            stats["pdf_ready"] = 0
+        else:
+            tailored = get_jobs_by_stage(stage="tailored", limit=0)
+            stats["pdf_ready"] = sum(
+                1 for j in tailored if _attach_resume_pdf(j).get("tailored_resume_pdf")
+            )
         stats["auto_apply_enabled"] = auto_apply_enabled()
         return stats
 
@@ -295,16 +328,29 @@ def create_app() -> FastAPI:
         from applypilot.config import (
             autopilot_enabled,
             autopilot_restart_when_done,
+            report_email_enabled,
+            report_email_recipients,
+            report_email_to,
             schedule_clear_before_run,
             schedule_enabled,
             schedule_interval_hours,
             schedule_min_score,
             scheduled_pipeline_stages,
+            smtp_config_status,
         )
         from applypilot.scheduler import get_schedule_status
 
+        from applypilot.scoring.base_resume import use_base_resume
+
+        smtp = smtp_config_status()
         return {
             "auto_apply_enabled": auto_apply_enabled(),
+            "email_report_enabled": report_email_enabled(),
+            "report_email_to": smtp.get("report_to") or report_email_to(),
+            "report_email_recipients": report_email_recipients(),
+            "smtp_configured": smtp.get("configured", False),
+            "smtp_status": smtp,
+            "use_base_resume": use_base_resume(),
             "autopilot": {
                 "enabled": autopilot_enabled(),
                 "restart_when_done": autopilot_restart_when_done(),
@@ -440,6 +486,8 @@ def create_app() -> FastAPI:
             llm_ok = True
             if info["provider"] == "docker-model":
                 llm_note = f"Docker Model Runner — {info['model']} @ {info['base_url']}"
+            elif info["provider"] == "ollama":
+                llm_note = f"Ollama — {info['model']} @ {info['base_url']}"
             elif info["provider"] == "local":
                 llm_note = f"Local LLM — {info['model']} @ {info['base_url']}"
             elif info["provider"] == "gemini":
@@ -458,12 +506,21 @@ def create_app() -> FastAPI:
             "note": llm_note,
         })
 
+        from applypilot.config import apply_engine
+
         npx = shutil.which("npx")
-        checks.append({
-            "name": "Playwright MCP (npx)",
-            "status": "ok" if npx else "missing",
-            "note": npx or "Install Node.js for auto-apply",
-        })
+        if apply_engine() == "mcp":
+            checks.append({
+                "name": "Playwright MCP (npx)",
+                "status": "ok" if npx else "missing",
+                "note": npx or "Install Node.js (APPLY_ENGINE=mcp)",
+            })
+        else:
+            try:
+                import browser_use  # noqa: F401
+                checks.append({"name": "browser-use", "status": "ok", "note": "auto-apply engine"})
+            except ImportError:
+                checks.append({"name": "browser-use", "status": "missing", "note": "pip install -e ."})
 
         try:
             apply_model = resolve_apply_model("")
@@ -479,7 +536,11 @@ def create_app() -> FastAPI:
             chrome = get_chrome_path()
             checks.append({"name": "Chrome", "status": "ok", "note": chrome})
         except FileNotFoundError:
-            checks.append({"name": "Chrome", "status": "missing", "note": "needed for auto-apply"})
+            checks.append({
+                "name": "Chrome",
+                "status": "warn" if apply_engine() != "mcp" else "missing",
+                "note": "optional for browser-use" if apply_engine() != "mcp" else "needed for auto-apply",
+            })
 
         tier = get_tier()
         return {"tier": tier, "checks": checks, "resume": io.resume_status()}
@@ -710,6 +771,57 @@ def create_app() -> FastAPI:
         from applypilot.scoring.base_resume import use_base_resume
 
         return {"use_base_resume": use_base_resume()}
+
+    @app.get("/api/report/preview")
+    def api_report_preview(min_score: int = Query(7, ge=1, le=10)) -> dict[str, Any]:
+        from applypilot.report.email import fetch_ranked_jobs, _tailor_label
+
+        jobs = fetch_ranked_jobs(min_score=min_score, limit=100)
+        return {
+            "jobs": [
+                {
+                    "title": j.get("title"),
+                    "site": j.get("site"),
+                    "fit_score": j.get("fit_score"),
+                    "tailored": _tailor_label(j),
+                    "url": j.get("application_url") or j.get("url"),
+                    "has_pdf": bool(j.get("tailored_resume_pdf")),
+                }
+                for j in jobs
+            ],
+            "count": len(jobs),
+            "min_score": min_score,
+        }
+
+    @app.get("/api/email/status")
+    def api_email_status() -> dict[str, Any]:
+        from applypilot.config import load_env, report_email_enabled, smtp_config_status
+
+        load_env()
+        return {
+            "enabled": report_email_enabled(),
+            **smtp_config_status(),
+        }
+
+    @app.post("/api/report/send")
+    def api_report_send(min_score: int = Query(7, ge=1, le=10)) -> dict[str, Any]:
+        from applypilot.config import load_env
+        from applypilot.report.email import send_job_report_email
+
+        load_env()
+        try:
+            return send_job_report_email(min_score=min_score)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except Exception as e:
+            log.exception("Report email failed")
+            raise HTTPException(status_code=500, detail=str(e)) from e
+
+    @app.post("/api/jobs/mark-skipped")
+    def api_mark_skipped(url: str = Query(...), reason: str = Query("not applying")) -> dict[str, str]:
+        from applypilot.apply.launcher import mark_job
+        mark_job(url, "skipped", reason=reason)
+        return {"status": "skipped", "url": url}
 
     @app.post("/api/jobs/mark-applied")
     def api_mark_applied(url: str = Query(...)) -> dict[str, str]:

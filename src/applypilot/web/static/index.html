@@ -9,9 +9,7 @@
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="min-h-full ap-page-bg">
-
   <div id="app-shell"></div>
-
   <div id="app-content" class="min-h-screen pt-16">
     <main class="ap-main">
 
@@ -19,191 +17,133 @@
         <div class="ap-page-hero-main">
           <div class="ap-page-hero-icon ap-stat-icon--total" id="page-icon" aria-hidden="true"></div>
           <div class="ap-page-header">
-            <h1 class="ap-page-title">Dashboard</h1>
-            <p class="ap-page-desc">JobSpy discovers roles for your profile, scores them, and builds tailored resume PDFs every 5 hours.</p>
+            <h1 class="ap-page-title">Job Match Dashboard</h1>
+            <p class="ap-page-desc">Fetches roles for your profile, ranks them against your CV, tailors a resume per job when possible, then emails you the list.</p>
           </div>
         </div>
-        <div class="ap-page-hero-actions">
+        <div class="ap-page-hero-actions flex flex-wrap gap-2 shrink-0">
+          <button type="button" id="btn-hero-email" class="ap-btn ap-btn-primary shrink-0">
+            Send Email Report
+          </button>
           <button type="button" id="btn-refresh-all" class="ap-btn ap-btn-secondary shrink-0">
             <span id="refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
           </button>
         </div>
       </header>
 
-      <!-- Stats -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="stats-grid">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <div class="ap-stat">
-          <div class="ap-stat-icon ap-stat-icon--total" id="stat-icon-total"></div>
           <div class="ap-stat-label">Total Jobs</div>
           <div class="ap-stat-value" id="s-total">—</div>
         </div>
         <div class="ap-stat">
-          <div class="ap-stat-icon ap-stat-icon--scored" id="stat-icon-scored"></div>
           <div class="ap-stat-label">Scored</div>
           <div class="ap-stat-value" id="s-scored">—</div>
         </div>
         <div class="ap-stat">
-          <div class="ap-stat-icon ap-stat-icon--tailored" id="stat-icon-tailored"></div>
-          <div class="ap-stat-label">Tailored</div>
+          <div class="ap-stat-label">Tailored CV</div>
           <div class="ap-stat-value" id="s-tailored">—</div>
         </div>
         <div class="ap-stat">
-          <div class="ap-stat-icon ap-stat-icon--ready" id="stat-icon-ready"></div>
           <div class="ap-stat-label">PDF Ready</div>
           <div class="ap-stat-value" id="s-pdf">—</div>
         </div>
-        <div class="ap-stat col-span-2 sm:col-span-1 hidden" id="stat-applied-wrap">
-          <div class="ap-stat-icon ap-stat-icon--applied" id="stat-icon-applied"></div>
-          <div class="ap-stat-label">Applied</div>
-          <div class="ap-stat-value" id="s-applied">—</div>
+      </div>
+
+      <div id="email-banner" class="ap-banner ap-banner-info mb-4">
+        <p class="text-sm" id="email-status">Checking email settings…</p>
+      </div>
+
+      <section class="ap-card mb-4 border-2 border-emerald-500/30" id="email-action-card">
+        <div class="ap-card-body flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="ap-card-title text-lg">Email me my job list</h2>
+            <p class="ap-card-subtitle">Sends ranked jobs + tailored CV yes/no to <span id="email-to-preview">your inbox</span>. No re-fetch — uses jobs already in the database.</p>
+          </div>
+          <button type="button" id="btn-email-big" class="ap-btn ap-btn-primary text-base px-6 py-3 shrink-0">
+            Send Email Report
+          </button>
         </div>
-      </div>
+      </section>
 
-      <!-- Resume mode -->
-      <div id="resume-mode-card" class="ap-banner ap-banner-info">
-        <p class="text-sm" id="resume-mode-label">Loading resume mode...</p>
-        <a href="/setup" class="inline-block mt-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline">Change in Setup →</a>
-      </div>
-
-      <!-- Pipeline -->
-      <section class="ap-card">
+      <section class="ap-card mb-4">
         <div class="ap-card-header">
-          <h2 class="ap-card-title">Run Pipeline</h2>
-          <p class="ap-card-subtitle">Discover via JobSpy → enrich → score → AI tailor → PDF (no auto-apply)</p>
+          <h2 class="ap-card-title">Pipeline</h2>
+          <p class="ap-card-subtitle">Discover → enrich → score → AI tailor → PDF → email report</p>
         </div>
         <div class="ap-card-body">
-          <div class="ap-pipeline-steps">
-            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">1</span> Discover</span>
+          <div class="ap-pipeline-steps mb-4">
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">1</span> Fetch</span>
             <span class="text-[var(--ap-text-muted)]">→</span>
-            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">2</span> Enrich &amp; Score</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">2</span> Rank</span>
             <span class="text-[var(--ap-text-muted)]">→</span>
-            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">3</span> Tailor</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">3</span> Tailor CV</span>
             <span class="text-[var(--ap-text-muted)]">→</span>
-            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">4</span> PDF</span>
+            <span class="ap-pipeline-step"><span class="ap-pipeline-step-num">4</span> Email</span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-xl mb-5">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl mb-4">
             <div class="ap-field-group">
               <label class="ap-label" for="min-score">Min Score</label>
               <input type="number" id="min-score" value="7" min="1" max="10" class="ap-input">
             </div>
             <div class="ap-field-group">
               <label class="ap-label" for="workers">Workers</label>
-              <input type="number" id="workers" value="1" min="1" max="8" class="ap-input">
+              <input type="number" id="workers" value="1" min="1" max="4" class="ap-input">
             </div>
             <div class="ap-field-group">
-              <label class="ap-label" for="validation">Validation</label>
+              <label class="ap-label" for="validation">Tailor validation</label>
               <select id="validation" class="ap-select">
-                <option value="normal">Normal</option>
                 <option value="lenient" selected>Lenient</option>
+                <option value="normal">Normal</option>
                 <option value="strict">Strict</option>
               </select>
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button id="btn-run-process" class="ap-btn ap-btn-primary">Score &amp; Process</button>
-            <button id="btn-run-all" class="ap-btn ap-btn-secondary">Full Pipeline</button>
+            <button id="btn-run-all" class="ap-btn ap-btn-primary">Run Full Pipeline &amp; Email</button>
+            <button id="btn-run-process" class="ap-btn ap-btn-secondary">Score, Tailor &amp; Email</button>
+            <button id="btn-email-only" class="ap-btn ap-btn-secondary">Email Report Now</button>
             <button id="btn-run-discover" class="ap-btn ap-btn-secondary">Discover Only</button>
-            <a href="/jobspy" class="ap-btn ap-btn-secondary">JobSpy Settings</a>
+            <a href="/jobs" class="ap-btn ap-btn-secondary">View Jobs</a>
+            <a href="/setup" class="ap-btn ap-btn-secondary">Setup &amp; SMTP</a>
           </div>
           <p id="pipeline-status" class="mt-4 text-sm text-[var(--ap-text-muted)]"></p>
         </div>
       </section>
 
-      <!-- Scheduler -->
-      <section class="ap-card" id="schedule-card">
+      <section class="ap-card mb-4" id="schedule-card">
         <div class="ap-card-body">
-          <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
-            <div>
-              <h2 class="ap-card-title mb-1">Scheduled Scraping</h2>
-              <p class="ap-card-subtitle">While the server runs, fetches 50 jobs every 5 hours (clears DB first), scores, tailors, and saves PDFs locally.</p>
-            </div>
-            <button id="btn-schedule-run" type="button" class="ap-btn ap-btn-primary shrink-0">Run Now</button>
-          </div>
-          <p id="schedule-status" class="text-sm text-[var(--ap-text-muted)]">Loading schedule...</p>
+          <h2 class="ap-card-title mb-1">Scheduled runs</h2>
+          <p class="ap-card-subtitle mb-3">Repeat fetch → rank → tailor → email every N hours (data kept in SQLite).</p>
+          <button id="btn-schedule-run" type="button" class="ap-btn ap-btn-secondary">Run Scheduled Cycle Now</button>
+          <p id="schedule-status" class="mt-3 text-sm text-[var(--ap-text-muted)]">Loading…</p>
         </div>
       </section>
 
-      <!-- Actions row -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 hidden" id="legacy-actions-row">
-        <section class="ap-card" id="assign-cv-card">
-          <div class="ap-card-body">
-            <h2 class="ap-card-title mb-1">Assign My CV</h2>
-            <p class="ap-card-subtitle mb-4">Use your saved resume for all eligible jobs — no AI tailoring.</p>
-            <button id="btn-assign-cv" class="ap-btn ap-btn-primary">Assign CV to Ready Jobs</button>
-            <p id="assign-status" class="mt-3 text-sm text-[var(--ap-text-muted)]"></p>
-          </div>
-        </section>
-        <section class="ap-card" id="auto-apply-card">
-          <div class="ap-card-body">
-            <h2 class="ap-card-title mb-1">Auto Apply <span class="text-[var(--ap-text-muted)] font-normal">(<span id="apply-queue">—</span> ready)</span></h2>
-            <p class="ap-card-subtitle mb-4">Submit applications to every job with a tailored resume.</p>
-            <button id="btn-apply-all" class="ap-btn ap-btn-success">Apply All Ready</button>
-            <p id="apply-status" class="mt-3 text-sm text-[var(--ap-text-muted)]"></p>
-          </div>
-        </section>
-      </div>
-
-      <!-- Logs -->
-      <section class="ap-card">
-        <div class="ap-card-header flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="ap-card-title">Pipeline Logs <span id="log-count" class="text-[var(--ap-text-muted)] font-normal text-sm"></span></h2>
-          </div>
-          <div class="flex items-center gap-2 pb-3">
-            <button type="button" id="btn-refresh-logs" class="ap-btn ap-btn-secondary text-xs py-2">
-              <span id="logs-refresh-icon" class="inline-flex" aria-hidden="true"></span> Refresh
-            </button>
-            <button type="button" id="btn-clear-logs" class="ap-btn ap-btn-secondary text-xs py-2">Clear</button>
-          </div>
-        </div>
-        <div class="ap-card-body pt-0">
-          <div class="ap-log-panel" id="log-panel">
-            <div id="log-viewer" class="ap-log-viewer overflow-y-auto p-4 text-gray-300">Waiting for pipeline...</div>
-            <div class="ap-log-resize-handle" id="log-resize-handle" role="separator" aria-label="Drag to resize logs" title="Drag to resize">
-              <span class="ap-log-resize-grip"></span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Recent jobs -->
-      <section class="ap-card overflow-hidden">
-        <div class="ap-card-header flex items-center justify-between">
-          <h2 class="ap-card-title">Recent Jobs <span id="recent-count" class="text-[var(--ap-text-muted)] font-normal text-sm"></span></h2>
-          <a href="/jobs" class="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline pb-3">View all →</a>
+      <section class="ap-card mb-4">
+        <div class="ap-card-header flex justify-between items-center">
+          <h2 class="ap-card-title">Ranked matches <span id="preview-count" class="text-sm font-normal text-[var(--ap-text-muted)]"></span></h2>
         </div>
         <div class="overflow-x-auto">
           <table class="ap-table w-full text-sm">
             <thead>
               <tr>
-                <th class="px-4 py-3 text-left">Title</th>
-                <th class="px-4 py-3 text-left hidden sm:table-cell">Site</th>
-                <th class="px-4 py-3 text-left hidden md:table-cell">Location</th>
-                <th class="px-4 py-3 text-left">Score</th>
-                <th class="px-4 py-3 text-left">Resume</th>
-                <th class="px-4 py-3 text-left">Action</th>
+                <th class="px-4 py-2 text-left">Score</th>
+                <th class="px-4 py-2 text-left">Title</th>
+                <th class="px-4 py-2 text-left hidden sm:table-cell">Site</th>
+                <th class="px-4 py-2 text-left">Tailored CV</th>
+                <th class="px-4 py-2 text-left">Link</th>
               </tr>
             </thead>
-            <tbody id="recent-jobs-body" class="divide-y divide-[var(--ap-border)]"></tbody>
+            <tbody id="preview-body"></tbody>
           </table>
         </div>
       </section>
 
-      <!-- Health -->
       <section class="ap-card">
-        <div class="ap-card-body">
-          <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
-            <div>
-              <h2 class="ap-card-title">System Health</h2>
-              <p class="ap-card-subtitle">Tier <strong id="tier">—</strong> — components needed for full auto-apply</p>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <a href="/setup" class="ap-btn ap-btn-secondary">Setup</a>
-              <a href="/jobspy" class="ap-btn ap-btn-secondary">JobSpy</a>
-              <a href="/jobs" class="ap-btn ap-btn-primary">View Jobs</a>
-            </div>
-          </div>
-          <ul id="health-list" class="space-y-2.5 text-sm"></ul>
+        <div class="ap-card-header"><h2 class="ap-card-title">Logs</h2></div>
+        <div class="ap-card-body pt-0">
+          <div class="ap-log-panel"><div id="log-viewer" class="ap-log-viewer overflow-y-auto p-4 text-gray-300 text-xs">—</div></div>
         </div>
       </section>
     </main>
@@ -214,253 +154,142 @@
   <script src="/static/js/layout.js"></script>
   <script>
     mountShell("dashboard");
-    initLogResize();
     initPageIcon("dashboard", "total");
     document.getElementById("refresh-icon").innerHTML = icon("refresh", "w-4 h-4");
-    document.getElementById("logs-refresh-icon").innerHTML = icon("refresh", "w-3.5 h-3.5");
-    document.getElementById("stat-icon-total").innerHTML = icon("jobs", "w-5 h-5");
-    document.getElementById("stat-icon-scored").innerHTML = icon("star", "w-5 h-5");
-    document.getElementById("stat-icon-tailored").innerHTML = icon("document", "w-5 h-5");
-    document.getElementById("stat-icon-ready").innerHTML = icon("clipboard", "w-5 h-5");
-    document.getElementById("stat-icon-applied").innerHTML = icon("check", "w-5 h-5");
 
-    const btnCls = "inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold";
-    let useBaseResume = false;
-    let applyModel = "ai/smollm2";
-    let autoApplyEnabled = false;
-
-    async function loadFeatures() {
-      try {
-        const f = await api("/api/features");
-        autoApplyEnabled = !!f.auto_apply_enabled;
-        document.getElementById("legacy-actions-row")?.classList.toggle("hidden", !autoApplyEnabled);
-        document.getElementById("stat-applied-wrap")?.classList.toggle("hidden", !autoApplyEnabled);
-      } catch (e) { /* defaults */ }
-    }
-
-    async function loadApplyModel() {
-      applyModel = await getApplyModel();
-    }
+    const PIPE_FULL = ["discover", "enrich", "score", "tailor", "pdf", "report"];
+    const PIPE_PROCESS = ["enrich", "score", "tailor", "pdf", "report"];
 
     async function loadStats() {
       const s = await api("/api/stats");
       document.getElementById("s-total").textContent = s.total;
       document.getElementById("s-scored").textContent = s.scored;
-      document.getElementById("s-tailored").textContent = s.tailored;
+      document.getElementById("s-tailored").textContent = s.tailored ?? 0;
       document.getElementById("s-pdf").textContent = s.pdf_ready ?? 0;
-      if (autoApplyEnabled) {
-        document.getElementById("s-applied").textContent = s.applied;
-      }
     }
 
-    async function loadHealth() {
-      const h = await api("/api/health");
-      document.getElementById("tier").textContent = h.tier;
-      document.getElementById("health-list").innerHTML = h.checks.map((c) => {
-        const dot = c.status === "ok" ? "bg-emerald-500" : c.status === "warn" ? "bg-amber-500" : "bg-red-500";
-        return `<li class="flex items-center gap-3 py-1.5 px-3 rounded-lg bg-[var(--ap-accent-soft)]/50">
-          <span class="w-2 h-2 rounded-full shrink-0 ${dot}"></span>
-          <strong class="shrink-0 min-w-[8rem]">${esc(c.name)}</strong>
-          <span class="ml-auto text-xs text-[var(--ap-text-muted)] truncate">${esc(c.note)}</span>
-        </li>`;
-      }).join("");
-    }
-
-    async function loadResumeMode() {
-      const m = await api("/api/resume/mode");
-      useBaseResume = !!m.use_base_resume;
-      const card = document.getElementById("resume-mode-card");
-      const label = document.getElementById("resume-mode-label");
-      if (useBaseResume) {
-        card.className = "ap-banner ap-banner-success";
-        label.innerHTML = "<strong>Use My CV is ON</strong> — same resume for every job.";
+    async function loadEmailStatus() {
+      const f = await api("/api/features");
+      const el = document.getElementById("email-status");
+      const banner = document.getElementById("email-banner");
+      if (f.smtp_configured && f.email_report_enabled) {
+        banner.className = "ap-banner ap-banner-success mb-4";
+        el.textContent = `Email ready — reports go to ${f.report_email_to || "your address"}.`;
+        const prev = document.getElementById("email-to-preview");
+        if (prev) prev.textContent = f.report_email_to || "your inbox";
       } else {
-        card.className = "ap-banner ap-banner-warning";
-        label.innerHTML = "<strong>AI tailoring is ON</strong> — toggle <strong>Use My CV</strong> in <a href='/setup' class='underline font-medium'>Setup</a>.";
+        banner.className = "ap-banner ap-banner-warning mb-4";
+        const miss = [];
+        const s = f.smtp_status || {};
+        if (!s.user) miss.push("SMTP_USER");
+        if (!s.password) miss.push("SMTP_PASSWORD");
+        if (!s.to) miss.push("REPORT_EMAIL_TO");
+        el.innerHTML = miss.length
+          ? `Missing in <code class="text-xs">~/.applypilot/.env</code>: <strong>${miss.join(", ")}</strong>. Open <a href='/setup' class='underline'>Setup</a>, fill SMTP fields, Save, then restart <code class="text-xs">applypilot serve</code>.`
+          : `Set SMTP in <a href='/setup' class='underline'>Setup</a> → Save Settings → restart server.`;
       }
     }
 
-    async function loadRecentJobs() {
-      const data = await api("/api/jobs/recent?limit=30");
-      document.getElementById("recent-count").textContent = `(${data.count})`;
-      const tbody = document.getElementById("recent-jobs-body");
+    async function loadPreview() {
+      const minScore = +document.getElementById("min-score").value;
+      const data = await api(`/api/report/preview?min_score=${minScore}`);
+      document.getElementById("preview-count").textContent = `(${data.count})`;
+      const tbody = document.getElementById("preview-body");
       if (!data.jobs.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-[var(--ap-text-muted)]">No jobs yet — scheduler will fetch listings, or click Run Now.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-6 text-center text-[var(--ap-text-muted)]">No scored jobs yet — run the pipeline.</td></tr>';
         return;
       }
       tbody.innerHTML = data.jobs.map((j) => {
-        const link = esc(j.application_url || j.url);
-        const applied = j.apply_status === "applied" || j.applied_at;
-        const pdfUrl = j.tailored_resume_pdf
-          ? `/api/jobs/resume-pdf?url=${encodeURIComponent(j.url)}`
-          : null;
+        const tCls = j.tailored === "Yes" ? "text-emerald-600 font-semibold" : "text-red-600";
         return `<tr>
-          <td class="px-4 py-3 max-w-[220px] truncate font-medium">${esc(j.title || "Untitled")}</td>
-          <td class="px-4 py-3 hidden sm:table-cell text-[var(--ap-text-muted)]">${esc(j.site || "—")}</td>
-          <td class="px-4 py-3 hidden md:table-cell truncate max-w-[140px] text-[var(--ap-text-muted)]">${esc(j.location || "—")}</td>
-          <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-md text-xs font-semibold ${scoreClass(j.fit_score)}">${j.fit_score ?? "—"}</span></td>
-          <td class="px-4 py-3">${pdfUrl ? `<a href="${pdfUrl}" target="_blank" class="${btnCls} bg-violet-600 text-white hover:bg-violet-700">PDF</a>` : `<span class="text-xs text-[var(--ap-text-muted)]">—</span>`}</td>
-          <td class="px-4 py-3">${!applied ? `<a href="${link}" target="_blank" class="${btnCls} bg-blue-600 text-white hover:bg-blue-700">Job</a>` : `<span class="text-emerald-600 dark:text-emerald-400 text-xs font-semibold">Applied</span>`}</td>
+          <td class="px-4 py-2"><span class="px-2 py-0.5 rounded text-xs font-semibold ${scoreClass(j.fit_score)}">${j.fit_score}</span></td>
+          <td class="px-4 py-2 max-w-[200px] truncate">${esc(j.title || "")}</td>
+          <td class="px-4 py-2 hidden sm:table-cell">${esc(j.site || "")}</td>
+          <td class="px-4 py-2 text-xs ${tCls}">${esc(j.tailored)}</td>
+          <td class="px-4 py-2"><a href="${esc(j.url)}" target="_blank" class="text-blue-600 text-xs hover:underline">Open</a></td>
         </tr>`;
       }).join("");
     }
 
     async function loadLogs() {
-      const data = await api("/api/logs?limit=150");
-      document.getElementById("log-count").textContent = `(${data.count})`;
-      const viewer = document.getElementById("log-viewer");
-      if (!data.logs.length) { viewer.textContent = "No logs yet."; return; }
-      viewer.innerHTML = data.logs.map((ln) => {
-        const c = ln.level === "ERROR" ? "text-red-400" : ln.level === "WARNING" ? "text-amber-400" : "text-gray-400";
-        return `<div class="${c}"><span class="text-gray-600">[${esc(ln.level)}]</span> ${esc(ln.message)}</div>`;
-      }).join("");
-      viewer.scrollTop = viewer.scrollHeight;
-    }
-
-    async function loadApplyQueue() {
-      const q = await api(`/api/apply/queue?min_score=${+document.getElementById("min-score").value}`);
-      document.getElementById("apply-queue").textContent = q.count;
-    }
-
-    async function loadApplyStatus() {
-      const st = await api("/api/apply/status");
-      const el = document.getElementById("apply-status");
-      const btn = document.getElementById("btn-apply-all");
-      if (st.running) {
-        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()}${st.mode === "all" ? `Applying ${st.total}...` : "Applying..."}</span>`;
-        btn.disabled = true;
-      } else {
-        btn.disabled = false;
-        if (st.error) { el.innerHTML = `<span class="text-red-600 dark:text-red-400">${esc(st.error)}</span>`; loadStats(); loadApplyQueue(); }
-        else if (st.success) { el.textContent = "Done."; loadStats(); loadApplyQueue(); loadRecentJobs(); }
-        else el.textContent = "";
-      }
-    }
-
-    async function loadScheduleStatus() {
-      const st = await api("/api/schedule/status");
-      const el = document.getElementById("schedule-status");
-      const btn = document.getElementById("btn-schedule-run");
-      if (!st.configured_enabled) {
-        el.textContent = "Scheduler disabled — set SCHEDULE_ENABLED=1 in Setup.";
-        btn.disabled = true;
-        return;
-      }
-      const parts = [];
-      if (st.running) {
-        parts.push(`Running now… (${(st.stages || []).join(" → ")})`);
-        btn.disabled = true;
-      } else {
-        btn.disabled = false;
-        if (st.last_run_at) parts.push(`Last run: ${new Date(st.last_run_at).toLocaleString()} (${st.last_status || "—"})`);
-        if (st.next_run_at) parts.push(`Next run: ${new Date(st.next_run_at).toLocaleString()}`);
-        if (st.run_count != null) parts.push(`Runs: ${st.run_count}`);
-        if (st.last_error) parts.push(`Error: ${st.last_error}`);
-      }
-      el.textContent = parts.join(" · ") || "Waiting for first scheduled run…";
-      return st;
+      const data = await api("/api/logs?limit=80");
+      const v = document.getElementById("log-viewer");
+      v.innerHTML = data.logs.length
+        ? data.logs.map((ln) => `<div class="text-gray-400">[${esc(ln.level)}] ${esc(ln.message)}</div>`).join("")
+        : "No logs yet.";
+      v.scrollTop = v.scrollHeight;
     }
 
     async function loadPipelineStatus() {
       const st = await api("/api/pipeline/status");
       const el = document.getElementById("pipeline-status");
-      const btns = ["btn-run-all","btn-run-discover","btn-run-process"].map((id) => document.getElementById(id));
-      const scheduleBtn = document.getElementById("btn-schedule-run");
       const busy = st.running || st.any_pipeline_active;
+      ["btn-run-all","btn-run-process","btn-run-discover","btn-email-only","btn-schedule-run"].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) b.disabled = busy;
+      });
       if (busy) {
-        const who = st.running ? "manual" : (st.pipeline_holder || "scheduled");
-        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Pipeline running (${esc(who)})…</span>`;
-        btns.forEach((b) => { if (b) b.disabled = true; });
-        if (scheduleBtn && who !== "web") scheduleBtn.disabled = true;
-        loadLogs(); loadRecentJobs();
-      } else {
-        btns.forEach((b) => { if (b) b.disabled = false; });
-        if (st.error) el.innerHTML = `<span class="text-red-600 dark:text-red-400">${esc(st.error)}</span>`;
-        else if (st.elapsed != null) { el.textContent = `Finished in ${st.elapsed.toFixed(1)}s`; loadStats(); loadRecentJobs(); loadApplyQueue(); }
-        else el.textContent = "";
+        el.innerHTML = `<span class="inline-flex items-center gap-2">${spinnerHtml()} Pipeline running…</span>`;
+        loadLogs();
+      } else if (st.error) {
+        el.innerHTML = `<span class="text-red-600">${esc(st.error)}</span>`;
+      } else if (st.elapsed != null) {
+        el.textContent = `Finished in ${st.elapsed.toFixed(1)}s`;
+        loadStats(); loadPreview();
+      } else el.textContent = "";
+    }
+
+    async function loadScheduleStatus() {
+      const st = await api("/api/schedule/status");
+      const parts = [];
+      if (st.running) parts.push("Running now…");
+      else {
+        if (st.last_run_at) parts.push(`Last: ${new Date(st.last_run_at).toLocaleString()}`);
+        if (st.next_run_at) parts.push(`Next: ${new Date(st.next_run_at).toLocaleString()}`);
       }
-      return st;
+      document.getElementById("schedule-status").textContent = parts.join(" · ") || "Scheduler idle";
     }
 
     async function runPipeline(stages) {
-      try {
-        await api("/api/pipeline/run", { method: "POST", body: JSON.stringify({
-          stages, min_score: +document.getElementById("min-score").value,
-          workers: +document.getElementById("workers").value, validation: document.getElementById("validation").value,
-        })});
-        toast("Pipeline started");
-        await refreshAll();
-      } catch (e) { toast(e.message, "error"); }
+      await api("/api/pipeline/run", { method: "POST", body: JSON.stringify({
+        stages, min_score: +document.getElementById("min-score").value,
+        workers: +document.getElementById("workers").value,
+        validation: document.getElementById("validation").value,
+      })});
+      toast("Pipeline started");
+      refreshAll();
+    }
+
+    async function sendEmailOnly() {
+      const minScore = +document.getElementById("min-score").value;
+      const r = await api(`/api/report/send?min_score=${minScore}`, { method: "POST" });
+      toast(`Email sent to ${r.to} (${r.jobs} jobs)`);
+      refreshAll();
     }
 
     async function refreshAll() {
-      const btn = document.getElementById("btn-refresh-all");
-      const iconEl = document.getElementById("refresh-icon");
-      btn.disabled = true;
-      iconEl.querySelector("svg")?.classList.add("animate-spin");
       try {
-        await Promise.all([
-          loadFeatures(), loadStats(), loadHealth(), loadResumeMode(), loadApplyModel(),
-          loadRecentJobs(), loadLogs(), loadApplyQueue(),
-          loadPipelineStatus(), loadApplyStatus(), loadScheduleStatus(),
-        ]);
+        await Promise.all([loadStats(), loadEmailStatus(), loadPreview(), loadLogs(), loadPipelineStatus(), loadScheduleStatus()]);
       } catch (e) { toast(e.message, "error"); }
-      finally {
-        btn.disabled = false;
-        iconEl.querySelector("svg")?.classList.remove("animate-spin");
-      }
     }
 
-    document.getElementById("btn-assign-cv").onclick = async () => {
-      try {
-        const r = await api(`/api/jobs/assign-base-resume?min_score=${+document.getElementById("min-score").value}`, { method: "POST" });
-        document.getElementById("assign-status").textContent = `Assigned to ${r.assigned} job(s).`;
-        toast(`CV assigned to ${r.assigned} jobs`); loadStats(); loadApplyQueue();
-      } catch (e) { toast(e.message, "error"); }
-    };
+    document.getElementById("btn-run-all").onclick = () => runPipeline(PIPE_FULL);
     document.getElementById("btn-run-process").onclick = async () => {
-      const processStages = useBaseResume ? ["enrich", "score", "tailor", "pdf"] : ["enrich", "score", "tailor", "pdf"];
-      try {
-        const stats = await api("/api/stats");
-        if (!stats.total) {
-          toast("No jobs in database — starting with Discover first");
-          return runPipeline(["discover", ...processStages]);
-        }
-      } catch (e) { /* fall through */ }
-      runPipeline(processStages);
+      const s = await api("/api/stats");
+      runPipeline(s.total ? PIPE_PROCESS : PIPE_FULL);
     };
-    document.getElementById("btn-run-all").onclick = () => runPipeline(["discover", "enrich", "score", "tailor", "pdf"]);
     document.getElementById("btn-run-discover").onclick = () => runPipeline(["discover"]);
+    document.getElementById("btn-email-only").onclick = () => sendEmailOnly().catch((e) => toast(e.message, "error"));
+    document.getElementById("btn-email-big").onclick = () => sendEmailOnly().catch((e) => toast(e.message, "error"));
+    document.getElementById("btn-hero-email").onclick = () => sendEmailOnly().catch((e) => toast(e.message, "error"));
     document.getElementById("btn-schedule-run").onclick = async () => {
-      try {
-        await api("/api/schedule/run-now", { method: "POST" });
-        toast("Scheduled pipeline started");
-        await refreshAll();
-      } catch (e) { toast(e.message, "error"); }
+      await api("/api/schedule/run-now", { method: "POST" });
+      toast("Scheduled run started");
+      refreshAll();
     };
-    document.getElementById("btn-apply-all").onclick = async () => {
-      const minScore = +document.getElementById("min-score").value;
-      const q = await api(`/api/apply/queue?min_score=${minScore}`);
-      if (!q.count) { toast("No jobs ready", "error"); return; }
-      if (!confirm(`Apply to ${q.count} job(s)?`)) return;
-      try {
-        await api("/api/apply/all", { method: "POST", body: JSON.stringify({ min_score: minScore, dry_run: false, model: applyModel, workers: 1 }) });
-        toast("Apply started");
-        await refreshAll();
-      } catch (e) { toast(e.message, "error"); }
-    };
-    document.getElementById("min-score").onchange = loadApplyQueue;
-    document.getElementById("btn-refresh-logs").onclick = async () => {
-      const btn = document.getElementById("btn-refresh-logs");
-      const iconEl = document.getElementById("logs-refresh-icon").querySelector("svg");
-      btn.disabled = true; iconEl?.classList.add("animate-spin");
-      try { await loadLogs(); } catch (e) { toast(e.message, "error"); }
-      finally { btn.disabled = false; iconEl?.classList.remove("animate-spin"); }
-    };
-    document.getElementById("btn-clear-logs").onclick = async () => { await api("/api/logs/clear", { method: "POST" }); loadLogs(); };
+    document.getElementById("min-score").onchange = loadPreview;
     document.getElementById("btn-refresh-all").onclick = refreshAll;
-    window.addEventListener("ap:apply-started", refreshAll);
-
+    setInterval(() => { loadPipelineStatus(); loadLogs(); }, 8000);
     refreshAll();
   </script>
 </body>
